@@ -90,7 +90,7 @@ function criar() {
       id: 'p' + (i + 1), ean: '789' + String(100000000 + Math.floor(r() * 899999999)).padStart(10, '0'),
       nome, cor, un, cx, custo, preco, vd, hist, estSis: sis, estReal: realF, forn,
       contadoEm: null, ultVenda: realF > 0 ? agora - Math.round(r() * 3 * H) : agora - Math.round((1 + r() * 4) * DIA),
-      emPedido: 0, pend: null, lotes: [],
+      emPedido: 0, pend: null, lotes: [], unSis: unidadeSistema(nome, cor, un, cx),
     };
     if (pere) {
       const nl = 1 + Math.floor(r() * 2);
@@ -150,8 +150,13 @@ function seedCandidatos(agora) {
 
 // ── persistência ──
 export let D = carregar();
+// Como o produto está cadastrado no sistema de gestão: alguns mercados lançam bebida em fardo/caixa.
+function unidadeSistema(nome, cor, un, cx) {
+  if (un !== 'UN' || cx <= 1) return un;
+  return cor === 2 && /lata|água mineral|refrigerante/i.test(nome) ? 'CX' : 'UN';
+}
 function carregar() {
-  try { const s = JSON.parse(localStorage.getItem(CHAVE)); if (s && s.v === 1) return s; } catch {}
+  try { const s = JSON.parse(localStorage.getItem(CHAVE)); if (s && s.v === 1) { s.produtos.forEach(p => { if (!p.unSis) p.unSis = unidadeSistema(p.nome, p.cor, p.un, p.cx); }); return s; } } catch {}
   const s = criar(); localStorage.setItem(CHAVE, JSON.stringify(s)); return s;
 }
 let pendente = null;
@@ -391,6 +396,18 @@ export function alertasArea() {
 }
 export function resolverAlerta(id) { D.area.feitos.push(id); salvar(); avisar('area'); }
 
+/** Quantidade (sempre guardada na menor unidade) escrita como está no sistema de gestão. */
+export const fmtSis = (p, q) => {
+  if (p.unSis !== 'CX') return fmtQ(q, p.un);
+  const cx = q / p.cx;
+  return (Math.round(cx * 100) / 100).toLocaleString('pt-BR') + ' cx';
+};
+/** Caixas fechadas + soltas, ex.: "20 cx + 5 un". */
+export const fmtCx = (p, q) => {
+  if (p.cx <= 1 || p.un !== 'UN') return fmtQ(q, p.un);
+  const c = Math.floor(q / p.cx), r = Math.round(q - c * p.cx);
+  return [c ? `${c} cx` : '', r || !c ? `${r} un` : ''].filter(Boolean).join(' + ');
+};
 export const fmtQ = (q, un) => un === 'KG' ? (Math.round(q * 10) / 10).toLocaleString('pt-BR') + ' kg' : Math.round(q).toLocaleString('pt-BR') + (un === 'DZ' ? ' dz' : ' un');
 
 // ── vagas ──

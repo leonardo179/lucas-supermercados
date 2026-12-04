@@ -49,11 +49,11 @@ export function render(el) {
         <div class="cab"><h2>${linhas.length} preços ${soMudou ? 'para ajustar' : ''}</h2><span class="esp"></span>
           <button class="btn p" id="etq" ${sel.length ? '' : 'disabled'}>${ic('etiqueta')}<span class="some-cel">Etiquetas</span></button>
           <button class="btn p" id="csv">${ic('baixar')}<span class="some-cel">Planilha</span></button></div>
-        ${linhas.length ? `<div class="tabela"><table class="tb"><thead><tr><th style="width:30px"><input type="checkbox" id="todos" ${sel.length === linhas.length ? 'checked' : ''} aria-label="Todos"></th><th>Produto</th><th class="d">Custo</th><th class="d">Atual</th><th class="d some-cel">Margem</th><th class="d">Novo</th><th class="d some-cel">Margem</th><th class="d">Var.</th></tr></thead>
+        ${linhas.length ? `<div class="tabela"><table class="tb"><thead><tr><th style="width:30px"><input type="checkbox" id="todos" ${sel.length === linhas.length ? 'checked' : ''} aria-label="Todos"></th><th>Produto</th><th class="d some-cel">Custo</th><th class="d">Atual</th><th class="d some-cel">Margem</th><th class="d">Novo</th><th class="d some-cel">Margem</th><th class="d">Var.</th></tr></thead>
           <tbody>${linhas.slice(0, 120).map(({ p, nv }) => { const v = (nv - p.preco) / p.preco * 100; return `<tr>
             <td><input type="checkbox" data-s="${p.id}" ${marcados.has(p.id) ? 'checked' : ''}></td>
-            <td><b>${esc(p.nome)}</b><span class="sub">${CORREDORES[p.cor - 1].nome} · vende ${fmtQ(p.vd * 7, p.un)}/sem</span></td>
-            <td class="d num">${rs(p.custo)}</td><td class="d num">${rs(p.preco)}</td><td class="d num some-cel dica">${pct(marg(p.preco, p.custo))}</td>
+            <td><b>${esc(p.nome)}</b><span class="sub"><span class="some-cel">${CORREDORES[p.cor - 1].nome} · </span>custo ${rs(p.custo)} · vende ${fmtQ(p.vd * 7, p.un)}/sem</span></td>
+            <td class="d num some-cel">${rs(p.custo)}</td><td class="d num">${rs(p.preco)}</td><td class="d num some-cel dica">${pct(marg(p.preco, p.custo))}</td>
             <td class="d num"><b>${rs(nv)}</b></td><td class="d num some-cel">${pct(marg(nv, p.custo))}</td>
             <td class="d"><span class="tag ${Math.abs(v) < .01 ? '' : v > 0 ? 'l' : 'z'}">${v > 0 ? '+' : ''}${pct(v)}</span></td></tr>`; }).join('')}</tbody></table></div>`
         : vazio('ok', 'Preços em dia', 'Nenhum preço precisa mudar com as regras atuais.')}

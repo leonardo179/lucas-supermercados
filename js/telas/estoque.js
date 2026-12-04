@@ -1,5 +1,5 @@
 import { ic, esc, rs, n, quando, barra, vazio, baixarArquivo, normal } from '../ui.js';
-import { D, CORREDORES, ouvir, prioridade, suspeitas, confiavel, resumoEstoque, horariosCalmos, FLUXO, fmtQ, prod } from '../dados.js';
+import { D, CORREDORES, ouvir, prioridade, suspeitas, confiavel, resumoEstoque, horariosCalmos, FLUXO, fmtQ, fmtSis, prod } from '../dados.js';
 
 export function render(el, params) {
   let aba = params[0] || 'prioridades';
@@ -64,7 +64,7 @@ export function render(el, params) {
             const s = suspeitas(p);
             return `<tr><td><b>${esc(p.nome)}</b><span class="sub">C${p.cor} · ${p.ean}</span></td>
               <td class="some-cel"><div class="fila" style="gap:5px">${s.slice(0, 2).map(x => `<span class="tag ${x.cls}">${esc(x.t)}</span>`).join('') || '<span class="dica">vencido (30+ dias)</span>'}</div></td>
-              <td class="d num ${p.estSis < 0 ? 'neg' : ''}">${fmtQ(p.estSis, p.un)}</td>
+              <td class="d num ${p.estSis < 0 ? 'neg' : ''}">${fmtSis(p, p.estSis)}</td>
               <td class="some-cel dica">${quando(p.contadoEm)}</td>
               <td class="d"><a class="btn p" href="#/contar/item/${p.id}">${ic('scan')}Contar</a></td></tr>`;
           }).join('') || `<tr><td colspan="5">${vazio('ok', 'Nada para contar', 'Todos os itens foram contados nos últimos 30 dias.')}</td></tr>`}</tbody>
@@ -107,14 +107,15 @@ export function render(el, params) {
           ${D.ajustes.length ? `<button class="btn p" id="csv">${ic('baixar')}Exportar planilha</button>` : ''}</div>
         ${D.ajustes.length ? `<div class="tabela"><table class="tb"><thead><tr><th>Produto</th><th class="d">Sistema</th><th class="d">Contado</th><th class="d">Diferença</th><th class="d some-cel">Valor</th><th class="some-cel">Motivo</th><th class="some-cel">Quando</th></tr></thead><tbody>
           ${D.ajustes.slice(0, 80).map(a => { const p = prod(a.pid); return `<tr><td><b>${esc(a.nome)}</b><span class="sub">${esc(a.quem)}${a.enviado ? ' · enviado à Gestora' : ''}</span></td>
-            <td class="d num">${fmtQ(a.antes, p.un)}</td><td class="d num">${fmtQ(a.depois, p.un)}</td>
-            <td class="d num ${a.diff > 0 ? 'pos' : 'neg'}">${a.diff > 0 ? '+' : ''}${fmtQ(a.diff, p.un)}</td>
+            <td class="d num">${fmtSis(p, a.antes)}</td><td class="d num">${fmtSis(p, a.depois)}</td>
+            <td class="d num ${a.diff > 0 ? 'pos' : 'neg'}">${a.diff > 0 ? '+' : ''}${fmtSis(p, a.diff)}</td>
             <td class="d num some-cel ${a.valor > 0 ? 'pos' : 'neg'}">${rs(a.valor)}</td><td class="some-cel dica">${esc(a.motivo)}</td><td class="some-cel dica">${quando(a.t)}</td></tr>`; }).join('')}
           </tbody></table></div>` : vazio('scan', 'Nenhum ajuste ainda', 'Quando a contagem encontrar diferença, ela aparece aqui com valor, motivo e quem contou.', `<a class="btn pri" href="#/estoque/prioridades">Começar a contar</a>`)}
       </div>`;
     const b = c.querySelector('#csv');
-    b && (b.onclick = () => baixarArquivo('ajustes-estoque.csv', 'codigo;produto;sistema;contado;diferenca;valor_custo;motivo;quem;data\n' +
-      D.ajustes.map(a => [prod(a.pid).ean, a.nome, a.antes, a.depois, a.diff, a.valor.toFixed(2), a.motivo, a.quem, new Date(a.t).toLocaleString('pt-BR')].join(';')).join('\n')));
+    b && (b.onclick = () => baixarArquivo('ajustes-estoque.csv', 'codigo;produto;unidade_sistema;sistema;contado;diferenca;valor_custo;motivo;quem;data\n' +
+      D.ajustes.map(a => { const p = prod(a.pid); const k = p.unSis === 'CX' ? p.cx : 1; const f = (q) => String(Math.round(q / k * 1000) / 1000).replace('.', ',');
+        return [p.ean, a.nome, p.unSis === 'CX' ? 'CX' : p.un, f(a.antes), f(a.depois), f(a.diff), a.valor.toFixed(2).replace('.', ','), a.motivo, a.quem, new Date(a.t).toLocaleString('pt-BR')].join(';'); }).join('\n')));
   }
 
   function como(c) {
@@ -124,7 +125,7 @@ export function render(el, params) {
         <p class="dica" style="font-size:15px;margin-top:6px;max-width:760px">O problema de contar com a loja aberta é que o produto continua saindo pelo caixa enquanto alguém conta. A Central resolve isso registrando o segundo exato de cada contagem e comparando com o caixa naquele mesmo segundo.</p>
         <div class="comoFunc mt2">
           <div>${ic('relogio')}<b>1. Conta no horário calmo</b>Um corredor por vez, nos horários de menos movimento. A pessoa conta prateleira e depósito juntos. Leva de 15 a 30 minutos por corredor.</div>
-          <div>${ic('scan')}<b>2. Contagem cega</b>Quem conta não vê o número do sistema, então não tem como "puxar" para o valor esperado. Lê o código de barras pelo celular e digita a quantidade.</div>
+          <div>${ic('scan')}<b>2. Contagem cega</b>Quem conta não vê o número do sistema, então não tem como "puxar" para o valor esperado. Lê o código de barras pelo celular e conta como for mais fácil: em unidades ou em caixas fechadas + soltas. A Central converte para a unidade que está no sistema (unidade ou caixa).</div>
           <div>${ic('raio')}<b>3. Ajuste na hora certa</b>O estoque do sistema naquele segundo já descontou tudo o que passou no caixa até ali. A diferença é ajustada e as vendas seguintes continuam baixando normalmente.</div>
           <div>${ic('girar')}<b>4. Dupla checagem</b>Diferença grande não é aplicada de cara: o sistema pede para contar de novo na hora. Se as duas contagens baterem, ajusta. Se não baterem, o item fica para outra pessoa contar depois, descontando o que vendeu entre uma contagem e outra.</div>
           <div>${ic('carrinho')}<b>5. Carrinho do cliente</b>Uma folga pequena (8% ou 2 unidades) absorve o produto que já estava no carrinho de alguém. Por isso a diferença pequena é ajustada direto.</div>

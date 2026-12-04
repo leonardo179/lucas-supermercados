@@ -43,15 +43,15 @@ export function render(el, params) {
       <div class="card mt">
         <div class="cab"><h2>${ic('ia')} ${conf.length} itens para comprar</h2><span class="esp"></span><span class="dica some-cel">ordenado pelo que acaba primeiro</span></div>
         ${conf.length ? `<div class="tabela"><table class="tb">
-          <thead><tr><th style="width:30px"><input type="checkbox" id="todos" ${nItens === conf.length ? 'checked' : ''} aria-label="Selecionar todos"></th><th>Produto</th><th class="d">Estoque</th><th class="d some-cel">Venda/semana</th><th class="d some-cel">Tendência</th><th class="d">Dura</th><th class="d">Pedir</th><th class="d some-cel">Valor</th></tr></thead>
+          <thead><tr><th style="width:30px"><input type="checkbox" id="todos" ${nItens === conf.length ? 'checked' : ''} aria-label="Selecionar todos"></th><th style="min-width:130px">Produto</th><th class="d some-cel">Estoque</th><th class="d some-cel">Venda/semana</th><th class="d some-cel">Tendência</th><th class="d">Dura</th><th class="d">Pedir</th><th class="d some-cel">Valor</th></tr></thead>
           <tbody>${conf.map(({ p, s }) => `<tr>
             <td><input type="checkbox" data-sel="${p.id}" ${sel[p.id] > 0 ? 'checked' : ''} aria-label="Selecionar"></td>
-            <td><b>${esc(p.nome)}</b><span class="sub">${p.cx > 1 ? `cx c/ ${p.cx} · ` : ''}${p.forn.map(f => forn(f).nome.split(' ')[0]).join(', ')} · prazo ${s.prazo}d</span></td>
-            <td class="d num">${fmtQ(p.estSis, p.un)}${p.emPedido ? `<span class="sub">+${fmtQ(p.emPedido, p.un)} a caminho</span>` : ''}</td>
+            <td><b>${esc(p.nome)}</b><span class="sub">${p.cx > 1 ? `cx c/ ${p.cx} · ` : ''}${p.forn.map(f => forn(f).nome.split(' ')[0]).join(', ')} · prazo ${s.prazo}d<span class="so-cel"> · tem ${fmtQ(p.estSis, p.un)}</span></span></td>
+            <td class="d num some-cel">${fmtQ(p.estSis, p.un)}${p.emPedido ? `<span class="sub">+${fmtQ(p.emPedido, p.un)} a caminho</span>` : ''}</td>
             <td class="d num some-cel">${fmtQ(s.media * 7, p.un)}</td>
             <td class="d some-cel"><span class="tag ${s.tend > 8 ? 'v' : s.tend < -8 ? 'r' : ''}">${s.tend > 0 ? '▲' : '▼'} ${pct(Math.abs(s.tend))}</span></td>
             <td class="d"><span class="tag ${s.dura < s.prazo ? 'r' : s.dura < s.prazo + 3 ? 'a' : ''}">${s.dura < 1 ? '< 1 dia' : Math.floor(s.dura) + ' dias'}</span></td>
-            <td class="d"><input type="number" min="0" data-cx="${p.id}" value="${sel[p.id] || 0}" aria-label="Quantidade"><span class="sub">${p.cx > 1 ? 'caixas' : p.un === 'KG' ? 'kg' : p.un === 'DZ' ? 'dúzias' : 'unidades'} · sug. ${s.caixas}</span></td>
+            <td class="d"><input type="number" min="0" data-cx="${p.id}" value="${sel[p.id] || 0}" aria-label="Quantidade"><span class="sub">${p.cx > 1 ? 'cx' : p.un === 'KG' ? 'kg' : p.un === 'DZ' ? 'dz' : 'un'} · sug. ${s.caixas}</span></td>
             <td class="d num some-cel">${rs((sel[p.id] || 0) * p.cx * p.custo)}</td></tr>`).join('')}</tbody></table></div>`
         : vazio('carrinho', 'Nada para comprar agora', r.pctConfiavel < 80 ? 'Conte mais itens para a sugestão aparecer.' : 'O estoque contado cobre o período escolhido.')}
       </div>
