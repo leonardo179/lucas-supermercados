@@ -9,8 +9,9 @@ export function render(el, params) {
     const r = resumoEstoque();
     const pend = D.produtos.filter(p => p.pend);
     el.innerHTML = `
+      <div class="fila" style="margin-bottom:4px"><span class="dica">Conte qualquer produto, em qualquer ordem. As sugestões abaixo são só ajuda.</span><span class="esp"></span><a class="btn pri" href="#/contar">${ic('scan')}Contar agora</a></div>
       <div class="abas">
-        ${[['prioridades', 'Onde contar primeiro'], ['corredores', 'Corredores'], ['ajustes', 'Ajustes feitos', D.ajustes.length], ['como', 'Como funciona']].map(([k, t, c]) =>
+        ${[['prioridades', 'Sugestões'], ['corredores', 'Corredores'], ['ajustes', 'Ajustes feitos', D.ajustes.length], ['como', 'Como funciona']].map(([k, t, c]) =>
           `<a href="#/estoque/${k}" class="${aba === k ? 'ativo' : ''}">${t}${c ? `<span class="cont" style="background:#8A94A3">${c}</span>` : ''}</a>`).join('')}
       </div>
       ${pend.length && aba !== 'como' ? `<div class="aviso a" style="margin-bottom:16px">${ic('girar')}<div style="flex:1"><b>${pend.length} ${pend.length > 1 ? 'itens precisam' : 'item precisa'} de 2ª contagem.</b> A diferença foi grande demais para ajustar de primeira. O ideal é outra pessoa contar, em outro momento.</div><a class="btn p" href="#/contar/recontar">Recontar agora</a></div>` : ''}
@@ -36,7 +37,7 @@ export function render(el, params) {
         <div class="card kpi"><span class="rot">${ic('relogio')}Parados sem motivo</span><span class="val num l">${r.rupturas}</span><span class="obs">sistema diz que tem, mas não vende</span></div>
       </div>
       <div class="card mt">
-        <div class="cab"><h2>${ic('ia')} Plano de hoje</h2><span class="esp"></span><span class="dica">montado pela IA com o fluxo do caixa</span></div>
+        <div class="cab"><h2>${ic('ia')} Dicas da IA</h2><span class="esp"></span><span class="dica some-cel">pelo fluxo do caixa</span></div>
         <div class="corpo grade g2">
           <div>
             <div class="dica" style="margin-bottom:8px">Horários mais calmos para contar</div>
@@ -46,7 +47,7 @@ export function render(el, params) {
             <div class="fila dica" style="justify-content:space-between;font-size:11px;margin-top:3px"><span>7h</span><span>14h</span><span>20h</span></div>
           </div>
           <div>
-            <div class="dica" style="margin-bottom:8px">Corredores que mais precisam</div>
+            <div class="dica" style="margin-bottom:8px">Corredores com mais sinais de erro</div>
             <div class="col" style="gap:8px">${porCor.slice(0, 2).map(({ co }) => {
               const itens = D.produtos.filter(p => p.cor === co.id);
               return `<a class="card corr" href="#/contar/${co.id}" style="box-shadow:none"><div class="t"><span class="cod" style="background:${co.cor}">C${co.id}</span><b>${co.nome}</b><span class="esp" style="flex:1"></span>${ic('dir', 'seta')}</div>
@@ -56,7 +57,7 @@ export function render(el, params) {
         </div>
       </div>
       <div class="card mt">
-        <div class="cab"><h2>Ranking de suspeitos</h2><span class="esp"></span>
+        <div class="cab"><h2>Produtos com sinal de erro</h2><span class="esp"></span>
           <label class="busca">${ic('lupa')}<input type="search" id="fBusca" placeholder="Buscar produto ou código" value="${esc(filtro)}"></label></div>
         <div class="tabela"><table class="tb">
           <thead><tr><th>Produto</th><th class="some-cel">Por que contar</th><th class="d">No sistema</th><th class="some-cel">Contado</th><th></th></tr></thead>
@@ -122,16 +123,16 @@ export function render(el, params) {
     c.innerHTML = `
       <div class="card pad">
         <h2 style="font-size:20px;letter-spacing:-.3px">Como acertar o estoque sem fechar o mercado</h2>
-        <p class="dica" style="font-size:15px;margin-top:6px;max-width:760px">O problema de contar com a loja aberta é que o produto continua saindo pelo caixa enquanto alguém conta. A Central resolve isso registrando o segundo exato de cada contagem e comparando com o caixa naquele mesmo segundo.</p>
+        <p class="dica" style="font-size:15px;margin-top:6px;max-width:760px">O problema de contar com a loja aberta é que o produto continua saindo pelo caixa enquanto alguém conta. A Central liga um relógio quando a contagem começa e desconta tudo o que passou no caixa até você finalizar.</p>
         <div class="comoFunc mt2">
-          <div>${ic('relogio')}<b>1. Conta no horário calmo</b>Um corredor por vez, nos horários de menos movimento. A pessoa conta prateleira e depósito juntos. Leva de 15 a 30 minutos por corredor.</div>
-          <div>${ic('scan')}<b>2. Contagem cega</b>Quem conta não vê o número do sistema, então não tem como "puxar" para o valor esperado. Lê o código de barras pelo celular e conta como for mais fácil: em unidades ou em caixas fechadas + soltas. A Central converte para a unidade que está no sistema (unidade ou caixa).</div>
-          <div>${ic('raio')}<b>3. Ajuste na hora certa</b>O estoque do sistema naquele segundo já descontou tudo o que passou no caixa até ali. A diferença é ajustada e as vendas seguintes continuam baixando normalmente.</div>
-          <div>${ic('girar')}<b>4. Dupla checagem</b>Diferença grande não é aplicada de cara: o sistema pede para contar de novo na hora. Se as duas contagens baterem, ajusta. Se não baterem, o item fica para outra pessoa contar depois, descontando o que vendeu entre uma contagem e outra.</div>
-          <div>${ic('carrinho')}<b>5. Carrinho do cliente</b>Uma folga pequena (8% ou 2 unidades) absorve o produto que já estava no carrinho de alguém. Por isso a diferença pequena é ajustada direto.</div>
-          <div>${ic('ia')}<b>6. Depois, só o suspeito</b>Com tudo contado, a IA passa a indicar só o que der sinal de erro: estoque negativo, produto que parou de vender, estoque alto demais para o giro.</div>
+          <div>${ic('lupa')}<b>1. Qualquer produto, qualquer ordem</b>Busque pelo nome ou leia o código de barras. Não tem roteiro: conte o que estiver na sua frente.</div>
+          <div>${ic('caixa')}<b>2. Área de venda + depósito</b>Cada local tem seu campo, em caixas e unidades soltas. A Central soma tudo e converte para a unidade que está no sistema.</div>
+          <div>${ic('relogio')}<b>3. Relógio da contagem</b>Liga quando você começa. Se 5 leites passarem no caixa enquanto você conta o depósito, os 5 são descontados da soma.</div>
+          <div>${ic('raio')}<b>4. Sistema e loja passam a bater</b>Ao finalizar, o estoque do sistema vira o que foi contado menos o que vendeu no meio. Dali em diante, cada venda baixa normalmente.</div>
+          <div>${ic('doc')}<b>5. Histórico para não se perder</b>Tudo o que foi contado no dia fica listado: onde, quanto, quem e a que horas. Contagem pela metade fica salva em "Em andamento".</div>
+          <div>${ic('scan')}<b>6. Contagem cega</b>Quem conta não vê o número do sistema, então não tem como "puxar" para o valor esperado. Diferença grande ganha a marca "conferir".</div>
         </div>
-        <div class="fila mt2"><a class="btn pri g" href="#/estoque/prioridades">${ic('scan')}Ver onde contar primeiro</a></div>
+        <div class="fila mt2"><a class="btn pri g" href="#/contar">${ic('scan')}Contar agora</a></div>
       </div>`;
   }
 

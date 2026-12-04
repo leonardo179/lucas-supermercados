@@ -402,3 +402,32 @@ a.it:hover,.lista button.it:hover{background:#FAFBFC;text-decoration:none}
 .so-cel{display:none}
 @media (max-width:860px){.so-cel{display:inline}}
 @media (max-width:860px){.tb input[type=number]{width:62px;padding:6px}.tb th:first-child,.tb td:first-child{padding-right:4px}}
+/* contagem livre */
+.ctLista,.ctPainel{max-width:680px;margin:0 auto}
+.rolaX{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:0 -4px;padding:0 4px 2px}
+.rolaX::-webkit-scrollbar{display:none}
+.rolaX .chip{white-space:nowrap;flex:none}
+.resBusca{max-height:52vh;overflow:auto;margin:0 -20px -20px;border-top:1px solid var(--linha)}
+.resBusca .it,.ctLista .lista .it{padding:12px 20px}
+.it.hist .tx span{display:block}
+.relogioCx{border:1px solid var(--linha);border-radius:14px;padding:12px 14px;background:var(--realce)}
+.relogioCx.ligado{background:var(--laranjaClaro);border-color:#F6CFB0}
+.relogioCx #tempo{font-size:20px;font-weight:800;letter-spacing:-.5px}
+.parte{border:1px solid var(--linha);border-radius:14px;padding:12px 14px;display:flex;flex-direction:column;gap:10px;background:#fff}
+.parte:focus-within{border-color:var(--mar);box-shadow:0 0 0 3px rgba(10,91,181,.12)}
+.campos{display:flex;gap:14px;flex-wrap:wrap}
+.mini{display:flex;flex-direction:column;gap:5px;flex:1 1 150px}
+.mini>span{font-size:12.5px;font-weight:650;color:var(--suave)}
+.mini .stp{justify-content:flex-start;gap:6px}
+.mini .stp button{width:46px;height:46px;border-radius:13px;font-size:22px}
+.mini .stp input{width:auto;flex:1;min-width:56px;font-size:26px;border-radius:13px;padding:6px 4px}
+.somaCx{display:flex;flex-direction:column;gap:4px;border-top:1px dashed var(--linha);padding-top:12px}
+.convL.tot{border-top:1px solid var(--linha);margin-top:4px;padding-top:8px;color:var(--texto);font-weight:650}
+.convL.menos{color:var(--laranja2);font-weight:650}
+.convL.menos span,.convL.tot span{display:flex;gap:6px;align-items:center}
+.convL.menos svg{width:16px;height:16px}
+.somaCx .convL.sis{margin-top:6px}
+.mini,.mini .stp{min-width:0}
+.mini .stp input{width:0;flex:1 1 0;min-width:48px}
+.relogioCx.pisca{animation:pisca .9s}
+@keyframes pisca{0%{box-shadow:0 0 0 0 rgba(226,104,28,.55)}100%{box-shadow:0 0 0 12px rgba(226,104,28,0)}}

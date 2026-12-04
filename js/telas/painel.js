@@ -1,5 +1,5 @@
 import { ic, esc, rs, rsK, n, hora, anel, grafBarras, quando } from '../ui.js';
-import { D, ouvir, resumoEstoque, sugestao, alertasArea, horariosCalmos, confiavel } from '../dados.js';
+import { D, ouvir, resumoEstoque, sugestao, alertasArea, horariosCalmos, confiavel, contagensHoje } from '../dados.js';
 
 export function render(el) {
   const desenhar = () => {
@@ -10,7 +10,8 @@ export function render(el) {
     const zapNovos = D.zap.pedidos.filter(p => p.status === 'novo').length;
     const calmos = horariosCalmos();
     const pc = r.pctConfiavel;
-    const passo = pc < 80 ? 1 : (D.cotacoes.length ? 3 : 2);
+    const hoje = contagensHoje();
+    const andamento = D.produtos.filter(p => p.contando?.inicio);
     const h = new Date().getHours();
 
     el.innerHTML = `
@@ -19,10 +20,10 @@ export function render(el) {
       <div style="flex:1;min-width:0">
         <h2>${pc < 80 ? 'Vamos acertar o estoque sem fechar a loja' : 'Estoque em dia. Hora de comprar certo.'}</h2>
         <p>${pc < 80
-          ? `Conte <b>um corredor por vez</b> nos horários mais calmos (${calmos.map(x => x + 'h').join(', ')}). Cada contagem é comparada com o caixa no segundo exato em que foi feita. As vendas continuam normalmente.`
+          ? `Conte qualquer produto, a qualquer hora e na ordem que quiser: área de venda e depósito somados. O relógio da contagem desconta o que passar no caixa enquanto você conta.`
           : `${r.itensConfiaveis} de ${r.total} produtos foram contados nos últimos 30 dias. A sugestão de compra já usa esses números.`}</p>
         <div class="fila" style="margin-top:16px">
-          ${pc < 80 ? `<a class="btn pri g" href="#/estoque">${ic('scan')}Começar a contar</a>` : `<a class="btn pri g" href="#/compras">${ic('carrinho')}Ver sugestão de compra</a>`}
+          ${pc < 80 ? `<a class="btn pri g" href="#/contar">${ic('scan')}Começar a contar</a>` : `<a class="btn pri g" href="#/compras">${ic('carrinho')}Ver sugestão de compra</a>`}
           <a class="btn g" style="background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.25);color:#fff" href="#/estoque/como">Como funciona</a>
         </div>
       </div>
@@ -38,12 +39,11 @@ export function render(el) {
     <div class="grade g21 mt">
       <div class="col">
         <div class="card">
-          <div class="cab"><h2>Os 3 passos</h2><span class="esp"></span><span class="tag ${passo === 1 ? 'l' : 'v'}">Passo ${passo} de 3</span></div>
-          <div class="lista passos">
-            <a class="it ${pc >= 80 ? 'ok' : 'vez'}" href="#/estoque"><span class="n">${pc >= 80 ? '✓' : 1}</span><div class="tx"><b>Acertar o estoque</b><span>Contagem por corredor com a loja aberta. Meta: 80% do giro confiável (hoje ${Math.round(pc)}%).</span></div>${ic('dir', 'seta')}</a>
-            <a class="it ${passo > 2 ? 'ok' : passo === 2 ? 'vez' : ''}" href="#/compras"><span class="n">${passo > 2 ? '✓' : 2}</span><div class="tx"><b>Comprar pelo giro</b><span>A sugestão cruza estoque com a média de venda semanal e manda a cotação aos fornecedores.</span></div>${ic('dir', 'seta')}</a>
-            <a class="it ${passo === 3 ? 'vez' : ''}" href="#/precos"><span class="n">3</span><div class="tx"><b>Acertar preços em massa</b><span>Margem por setor, arredondamento e envio direto para o sistema de gestão.</span></div>${ic('dir', 'seta')}</a>
-          </div>
+          <div class="cab"><h2>Contagem de hoje</h2><span class="esp"></span><a class="btn p pri" href="#/contar">${ic('scan')}Contar agora</a></div>
+          ${hoje.length || andamento.length ? `<div class="lista">
+            ${andamento.map(p => `<a class="it" href="#/contar/item/${p.id}"><span class="bola l">${ic('relogio')}</span><div class="tx"><b>${esc(p.nome)}</b><span>em andamento desde ${hora(p.contando.inicio)}</span></div>${ic('dir', 'seta')}</a>`).join('')}
+            ${hoje.slice(0, 4).map(c => `<a class="it" href="#/contar"><span class="bola ${c.grande ? 'a' : ''}">${ic('ok')}</span><div class="tx"><b>${esc(c.nome)}</b><span>${hora(c.t)} · ${esc(c.quem)}${c.vendidos ? ' · descontou o que vendeu durante' : ''}</span></div></a>`).join('')}
+          </div>` : `<p class="dica" style="padding:16px 20px">Nada contado hoje. Dá para contar qualquer produto, a qualquer hora, sem fechar a loja.</p>`}
         </div>
         <div class="card">
           <div class="cab"><h2>Vendas por hora</h2><span class="esp"></span><span class="dica">hoje · laranja = agora</span></div>

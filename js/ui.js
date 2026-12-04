@@ -100,7 +100,8 @@ export function confirmar(titulo, texto, rotulo = 'Confirmar') {
 export function toast(txt, icone = 'ok') {
   const t = document.createElement('div');
   t.className = 'toast'; t.innerHTML = ic(icone) + esc(txt);
-  document.getElementById('toasts').appendChild(t);
+  const caixa = document.getElementById('toasts');
+  caixa.replaceChildren(t); // um aviso por vez: o novo substitui o anterior
   setTimeout(() => { t.style.transition = 'opacity .3s'; t.style.opacity = 0; }, 2600);
   setTimeout(() => t.remove(), 3000);
 }

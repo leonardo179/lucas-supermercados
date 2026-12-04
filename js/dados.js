@@ -191,6 +191,7 @@ export function ligarSimulacao() {
     p.estReal = Math.round((p.estReal - qtd) * 1000) / 1000;
     p.estSis = Math.round((p.estSis - qtd) * 1000) / 1000;
     p.ultVenda = Date.now();
+    if (p.contando && p.contando.inicio) p.contando.vendidos = Math.round((p.contando.vendidos + qtd) * 1000) / 1000;
     const v = { t: Date.now(), pid: p.id, nome: p.nome, qtd, un: p.un, valor: qtd * p.preco, caixa: 1 + Math.floor(Math.random() * 4) };
     D.feed.unshift(v); D.feed.length = Math.min(D.feed.length, 40);
     D.vendasHora[h] = (D.vendasHora[h] || 0) + v.valor;
@@ -203,45 +204,44 @@ export function ligarSimulacao() {
 export const tolerancia = (q) => Math.max(2, Math.ceil(Math.abs(q) * .08));
 export const confiavel = (p) => !!p.contadoEm && Date.now() - p.contadoEm < 30 * DIA && !p.pend;
 
-/** Registra a contagem de um item. Devolve { tipo: 'igual'|'ajustado'|'recontar'|'confirmado', diff }.
- *  O estoque do sistema "no segundo da contagem" já desconta tudo o que passou no caixa até ali;
- *  o que passar depois continua sendo baixado normalmente — por isso não é preciso fechar a loja. */
-export function registrarContagem(pid, qtd, quem = 'Equipe') {
-  const p = prod(pid), t = Date.now();
-  const sis = p.estSis;
-  const reg = { pid, t, qtd, sis, quem, rodada: p.pend ? 2 : 1 };
-  D.contagens.unshift(reg);
-  if (p.pend) {
-    // 2ª contagem: compara com a 1ª, descontando o que vendeu entre as duas.
-    const esperado = p.pend.qtd - (p.pend.sis - sis);
-    const bate = Math.abs(qtd - esperado) <= tolerancia(qtd);
-    const bateSis = Math.abs(qtd - sis) <= tolerancia(qtd);
-    if (!bate && !bateSis) {
-      // as duas contagens não batem entre si: fica para outra pessoa, em outro momento
-      p.pend = { qtd, sis, t, quem, tentativas: (p.pend.tentativas || 1) + 1 };
-      salvar(); avisar('contagem', reg);
-      return { tipo: 'recontar', diff: qtd - sis, bate: false };
-    }
-    aplicarAjuste(p, qtd, sis, quem, bate ? 'Confirmado na 2ª contagem' : 'Recontagem bateu com o sistema');
-    p.pend = null; salvar(); avisar('contagem', reg);
-    return { tipo: 'confirmado', diff: qtd - sis, bate: true };
-  }
-  const diff = qtd - sis;
-  if (Math.abs(diff) <= tolerancia(qtd)) {
-    aplicarAjuste(p, qtd, sis, quem, Math.abs(diff) < .001 ? 'Bateu com o sistema' : 'Diferença pequena, ajustada');
-    salvar(); avisar('contagem', reg);
-    return { tipo: Math.abs(diff) < .001 ? 'igual' : 'ajustado', diff };
-  }
-  p.pend = { qtd, sis, t, quem };
-  salvar(); avisar('contagem', reg);
-  return { tipo: 'recontar', diff };
+/** Liga o relógio da contagem de um produto. A partir daqui, tudo o que esse produto
+ *  vender no caixa é anotado em `p.contando.vendidos` para ser descontado no fim. */
+export function iniciarContagem(pid, quem = 'Equipe') {
+  const p = prod(pid);
+  if (!p.contando) p.contando = { inicio: Date.now(), vendidos: 0, quem, partes: [{ local: 'Área de venda', cx: null, un: null }, { local: 'Depósito', cx: null, un: null }] };
+  else if (!p.contando.inicio) { p.contando.inicio = Date.now(); p.contando.vendidos = 0; }
+  salvar(); avisar('contando', p);
+  return p.contando;
 }
-function aplicarAjuste(p, qtd, sis, quem, motivo) {
-  const diff = Math.round((qtd - sis) * 1000) / 1000;
-  if (Math.abs(diff) > .0001) D.ajustes.unshift({ pid: p.id, nome: p.nome, t: Date.now(), antes: sis, depois: qtd, diff, valor: diff * p.custo, quem, motivo, enviado: !!D.integ.gestora.ligado });
-  p.estSis = qtd; p.contadoEm = Date.now();
-  // a "verdade" da demonstração passa a ser o que foi contado (a equipe pode errar de propósito)
-  p.estReal = Math.max(0, qtd);
+/** Contagem aberta mas sem relógio (a pessoa só abriu o produto). */
+export function rascunhoContagem(pid, quem = 'Equipe') {
+  const p = prod(pid);
+  if (!p.contando) p.contando = { inicio: null, vendidos: 0, quem, partes: [{ local: 'Área de venda', cx: null, un: null }, { local: 'Depósito', cx: null, un: null }] };
+  return p.contando;
+}
+export function descartarContagem(pid) { const p = prod(pid); p.contando = null; salvar(); avisar('contando', p); }
+export const totalPartes = (p, partes) => partes.reduce((a, x) => a + (+x.cx || 0) * (p.cx > 1 ? p.cx : 1) + (+x.un || 0), 0);
+export const contagensHoje = () => { const d0 = new Date(); d0.setHours(0, 0, 0, 0); return D.contagens.filter(c => c.t >= d0.getTime()); };
+
+/** Fecha a contagem: o contado (soma dos locais) menos o que passou no caixa desde que o relógio
+ *  ligou vira o novo estoque do sistema. Daí em diante sistema e prateleira batem. */
+export function registrarContagem(pid, contado, quem = 'Equipe', extra = {}) {
+  const p = prod(pid), t = Date.now();
+  const c = p.contando || {};
+  const vendidos = extra.vendidos ?? (c.inicio ? c.vendidos || 0 : 0);
+  const inicio = extra.inicio ?? c.inicio ?? t;
+  const sisInicio = p.estSis + vendidos;              // como o sistema estava quando o relógio ligou
+  const final = Math.round((contado - vendidos) * 1000) / 1000;
+  const diff = Math.round((contado - sisInicio) * 1000) / 1000;
+  const grande = Math.abs(diff) > tolerancia(contado);
+  const reg = { pid, nome: p.nome, t, inicio, partes: (extra.partes || c.partes || []).filter(x => +x.cx || +x.un).map(x => ({ ...x })), contado, vendidos, final, sis: sisInicio, diff, grande, quem };
+  D.contagens.unshift(reg);
+  if (Math.abs(diff) > .0001) D.ajustes.unshift({ pid: p.id, nome: p.nome, t, antes: sisInicio, depois: contado, diff, valor: diff * p.custo, quem,
+    motivo: grande ? 'Diferença grande — vale conferir' : 'Diferença pequena', vendidos, enviado: !!D.integ.gestora.ligado });
+  p.estSis = final; p.contadoEm = t; p.pend = null; p.contando = null;
+  p.estReal = Math.max(0, final); // na demonstração, a loja "passa a ter" o que foi contado
+  salvar(); avisar('contagem', reg);
+  return { tipo: Math.abs(diff) < .001 ? 'igual' : grande ? 'grande' : 'ajustado', diff, final, vendidos };
 }
 
 /** Pontos de suspeita: por que este item deveria ser contado primeiro. */

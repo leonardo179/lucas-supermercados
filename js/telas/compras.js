@@ -66,7 +66,7 @@ export function render(el, params) {
     const t = c.querySelector('#todos'); t && (t.onchange = () => { conf.forEach(x => sel[x.p.id] = t.checked ? x.s.caixas : 0); sugestaoAba(c); });
     const sc = c.querySelector('#simCont'); sc && (sc.onclick = async () => {
       if (!await confirmar('Simular contagem completa', 'Só para a demonstração: registra a contagem de todos os itens com a quantidade "real" da loja simulada. Os ajustes aparecem no histórico.', 'Simular')) return;
-      D.produtos.filter(p => !confiavel(p)).forEach(p => { registrarContagem(p.id, p.estReal, 'Demonstração'); if (p.pend) registrarContagem(p.id, p.estReal, 'Demonstração'); });
+      D.produtos.filter(p => !confiavel(p)).forEach(p => { p.contando = null; registrarContagem(p.id, p.estReal, 'Demonstração', { vendidos: 0, partes: [{ local: 'Loja toda', cx: null, un: p.estReal }] }); });
       toast('Loja inteira contada'); iniciou = false; desenhar();
     });
     const ap = c.querySelector('#aprovar'); ap && (ap.onclick = () => {

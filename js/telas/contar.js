@@ -1,124 +1,227 @@
-import { ic, esc, n, toast, modal, fecharModal, barra, vazio } from '../ui.js';
-import { D, corredor, prod, registrarContagem, suspeitas, confiavel, prioridade, fmtQ, fmtSis, fmtCx, tolerancia } from '../dados.js';
+import { ic, esc, toast, modal, fecharModal, vazio, normal, hora, confirmar } from '../ui.js';
+import { D, CORREDORES, corredor, prod, ouvir, salvar, registrarContagem, iniciarContagem, rascunhoContagem, descartarContagem, totalPartes, contagensHoje, suspeitas, prioridade, fmtQ, fmtSis, fmtCx } from '../dados.js';
 
+// Contagem livre: qualquer produto, em qualquer ordem, dividida por local, com relógio.
 const QUEM = 'lucas_quem_conta';
+const LOCAIS_EXTRA = ['Câmara fria', 'Ponta de gôndola', 'Ilha / promoção', 'Outro'];
+const comCaixa = (p) => p.cx > 1 && p.un === 'UN';
+/** Escreve como a pessoa digitou: "20 cx + 50 un" (sem reagrupar as soltas em caixas). */
+const comoDigitou = (p, partes) => {
+  if (!comCaixa(p)) return fmtQ(partes.reduce((a, x) => a + (+x.un || 0), 0), p.un);
+  const cx = partes.reduce((a, x) => a + (+x.cx || 0), 0), un = partes.reduce((a, x) => a + (+x.un || 0), 0);
+  return [cx ? `${cx.toLocaleString('pt-BR')} cx` : '', un || !cx ? `${un.toLocaleString('pt-BR')} un` : ''].filter(Boolean).join(' + ');
+};
+const relogio = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), ss = s % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(ss).padStart(2, '0'); };
 
 export function render(el, params, ctx) {
-  let titulo, itens;
-  if (params[0] === 'item') { const p = prod(params[1]); itens = p ? [p] : []; titulo = 'Contar item'; }
-  else if (params[0] === 'recontar') { itens = D.produtos.filter(p => p.pend); titulo = '2ª contagem'; }
-  else { const co = corredor(+params[0]) || corredor(1); itens = D.produtos.filter(p => p.cor === co.id).sort((a, b) => prioridade(b) - prioridade(a)); titulo = `C${co.id} · ${co.nome}`; }
-  ctx.topo(titulo, 'Contagem cega · a loja continua vendendo', `<a class="btn p liso" href="#/estoque">${ic('x')}Sair</a>`);
-
-  let i = 0;
-  const feitos = [];
   let quem = localStorage.getItem(QUEM) || '';
+  let busca = '';
+  let cor = params[0] && params[0] !== 'item' && params[0] !== 'recontar' ? +params[0] || 0 : 0;
+  let aberto = params[0] === 'item' ? params[1] : null;
+  let suspeitos = false;
+  let tique = null;
 
-  const desenhar = () => {
-    if (!itens.length) { el.innerHTML = vazio('ok', 'Nada para contar aqui', 'Volte ao estoque para escolher outro corredor.', '<a class="btn pri" href="#/estoque">Voltar</a>'); return; }
-    if (!quem) return pedirNome();
-    if (i >= itens.length) return fim();
-    const p = itens[i];
-    const s = suspeitas(p);
-    const co = corredor(p.cor);
+  ctx.topo('Contagem', 'Conte o que quiser, na ordem que quiser', `<a class="btn p liso" href="#/estoque">${ic('x')}<span class="some-cel">Fechar</span></a>`);
+
+  // ───────── lista: busca + em andamento + contados hoje ─────────
+  function lista() {
+    clearInterval(tique);
+    const hoje = contagensHoje();
+    const andamento = D.produtos.filter(p => p.contando && (p.contando.inicio || totalPartes(p, p.contando.partes) > 0));
+    const filtrando = busca || cor || suspeitos;
+    let res = [];
+    if (filtrando) {
+      const b = normal(busca);
+      res = D.produtos.filter(p => (!cor || p.cor === cor) && (!b || normal(p.nome).includes(b) || p.ean.includes(busca.trim())));
+      res = suspeitos ? res.filter(p => suspeitas(p).some(s => s.peso >= 18)).sort((a, b) => prioridade(b) - prioridade(a)) : res.sort((a, b) => a.nome.localeCompare(b.nome));
+    }
+    const contadoHoje = (pid) => hoje.find(c => c.pid === pid);
     el.innerHTML = `
-      <div class="contar">
-        <div class="prog"><span>${i + 1} de ${itens.length}</span>${barra(i / itens.length * 100)}<button class="btn p liso" id="ler">${ic('scan')}Ler código</button></div>
-        <div class="card cartaoC">
-          <div class="onde">C${co.id} · ${co.nome}${p.pend ? ' · 2ª contagem' : ''}</div>
-          <h2>${esc(p.nome)}</h2>
-          <div class="ean">${p.ean}</div>
-          ${s.length ? `<div class="motivos">${s.slice(0, 2).map(x => `<span class="tag ${x.cls}">${esc(x.t)}</span>`).join('')}</div>` : ''}
-          ${campoQtd(p)}
-          <button class="demoFis" id="demo" title="Só na demonstração: simula o que a pessoa veria na prateleira">${ic('olho')}Demonstração: na loja tem ${fmtCx(p, p.estReal)} · usar</button>
-          <div class="resC">
-            <button class="btn g" id="pular">Pular</button>
-            <button class="btn pri g" id="ok">${ic('ok')}Confirmar</button>
+      <div class="ctLista">
+        <div class="card pad col" style="gap:12px">
+          <div class="fila" style="flex-wrap:nowrap">
+            <label class="busca" style="max-width:none">${ic('lupa')}<input type="search" id="b" placeholder="Buscar produto ou código" value="${esc(busca)}" autocomplete="off"></label>
+            <button class="btn" id="ler" aria-label="Ler código de barras">${ic('scan')}<span class="some-cel">Ler código</span></button>
           </div>
+          <div class="chips rolaX">
+            <button class="chip ${!cor && !suspeitos ? 'ativo' : ''}" data-c="0">Todos</button>
+            <button class="chip ${suspeitos ? 'ativo' : ''}" data-s="1">Suspeitos</button>
+            ${CORREDORES.map(c => `<button class="chip ${cor === c.id ? 'ativo' : ''}" data-c="${c.id}">${c.nome}</button>`).join('')}
+          </div>
+          ${filtrando ? `<div class="lista resBusca">${res.slice(0, 60).map(p => { const h = contadoHoje(p.id);
+            return `<button class="it" data-abrir="${p.id}"><div class="tx"><b>${esc(p.nome)}</b><span>C${p.cor} · ${p.ean}${p.contando && (p.contando.inicio || totalPartes(p, p.contando.partes)) ? ' · <b style="color:var(--laranja2)">em andamento</b>' : ''}</span></div>
+              ${h ? `<span class="tag v">${ic('ok')}${hora(h.t)}</span>` : ''}${ic('dir', 'seta')}</button>`; }).join('') || `<p class="dica" style="padding:10px 4px">Nenhum produto encontrado.</p>`}</div>` : ''}
         </div>
-        <p class="dica" style="text-align:center;margin-top:14px">Contando como <b>${esc(quem)}</b> · <a href="#" id="trocar">trocar</a></p>
+
+        ${andamento.length ? `<h2 class="sec">Em andamento</h2>
+          <div class="card lista">${andamento.map(p => { const c = p.contando;
+            return `<button class="it" data-abrir="${p.id}"><span class="bola l">${ic('relogio')}</span><div class="tx"><b>${esc(p.nome)}</b>
+              <span>${c.inicio ? `relógio desde ${hora(c.inicio)}` : 'relógio parado'} · ${comoDigitou(p, c.partes)} até agora${c.vendidos ? ` · ${fmtQ(c.vendidos, p.un)} vendidos` : ''}</span></div>${ic('dir', 'seta')}</button>`; }).join('')}</div>` : ''}
+
+        <h2 class="sec fila" style="justify-content:space-between">Contados hoje <span class="dica" style="font-weight:500;font-size:13px">${hoje.length} ${hoje.length === 1 ? 'item' : 'itens'}</span></h2>
+        <div class="card">${hoje.length ? `<div class="lista">${hoje.map(c => { const p = prod(c.pid);
+          return `<button class="it hist" data-abrir="${c.pid}">
+            <div class="tx"><b>${esc(c.nome)}</b>
+              <span>${c.partes.map(x => `${esc(x.local)}: ${comoDigitou(p, [x])}`).join(' · ') || fmtCx(p, c.contado)}</span>
+              <span>${hora(c.inicio)}–${hora(c.t)} · ${esc(c.quem)}${c.vendidos ? ` · −${fmtQ(c.vendidos, p.un)} vendidos durante` : ''}</span></div>
+            <div style="text-align:right;flex:none"><b class="num">${fmtSis(p, c.final)}</b><br>
+              <span class="tag ${Math.abs(c.diff) < .001 ? 'v' : c.grande ? 'a' : 'z'}" style="margin-top:4px">${Math.abs(c.diff) < .001 ? 'bateu' : c.grande ? 'conferir' : 'ajustado'}</span></div></button>`; }).join('')}</div>`
+          : vazio('scan', 'Nada contado hoje', 'Busque ou leia o código de qualquer produto. Não tem ordem.')}</div>
+        <p class="dica" style="text-align:center;margin-top:14px">Contando como <b>${esc(quem || '—')}</b> · <a href="#" id="trocar">trocar</a></p>
       </div>`;
-    const cq = ligarQtd(el.querySelector('.campoQ'), p, () => confirmar());
-    el.querySelector('#demo').onclick = () => cq.preencher(p.estReal);
-    el.querySelector('#pular').onclick = () => { i++; desenhar(); };
-    el.querySelector('#trocar').onclick = (e) => { e.preventDefault(); quem = ''; desenhar(); };
-    el.querySelector('#ler').onclick = () => lerCodigo(cod => {
-      const k = itens.findIndex(x => x.ean === cod);
-      if (k >= 0) { i = k; desenhar(); toast('Produto encontrado'); }
-      else { const outro = D.produtos.find(x => x.ean === cod); toast(outro ? `${outro.nome} é do corredor ${outro.cor}` : 'Código não cadastrado', 'alerta'); }
-    });
-    const confirmar = () => {
-      const v = cq.valor();
-      if (isNaN(v) || v < 0) { cq.focar(); toast('Digite a quantidade contada', 'alerta'); return; }
-      const r = registrarContagem(p.id, v, quem);
-      feitos.push({ p, r, v });
-      if (r.tipo === 'recontar') {
-        // Diferença grande: confere na hora, sem mostrar o número do sistema (continua cega).
-        let feito = false;
-        modal({ titulo: 'Confira mais uma vez', corpo: `<div class="aviso a">${ic('girar')}<div>A contagem ficou bem diferente do que o sistema esperava. Antes de ajustar, conte de novo com calma: <b>prateleira, depósito, ponta de gôndola e câmara fria</b>.</div></div>
-            <p style="font-weight:700;margin-top:4px">${esc(p.nome)}</p>
-            ${campoQtd(p)}
-            <p class="dica" style="text-align:center">Se as duas contagens baterem, o ajuste é feito na hora.</p>`,
-          pe: `<button class="btn" id="depois">Recontar mais tarde</button><button class="btn pri" id="ok2">${ic('ok')}Confirmar</button>`,
-          montar: j => {
-            const cq2 = ligarQtd(j.querySelector('.campoQ'), p, () => conf2());
-            setTimeout(() => cq2.focar(), 80);
-            const conf2 = () => {
-              const v2 = cq2.valor();
-              if (isNaN(v2) || v2 < 0) { cq2.focar(); return; }
-              const r2 = registrarContagem(p.id, v2, quem);
-              feitos[feitos.length - 1] = { p, r: r2, v: v2 };
-              feito = true; fecharModal();
-              toast(r2.tipo === 'recontar' ? 'Não bateu de novo: fica para outra pessoa contar depois' : 'As duas contagens bateram: ajustado', r2.tipo === 'recontar' ? 'girar' : 'raio');
-            };
-            j.querySelector('#ok2').onclick = conf2;
-            j.querySelector('#depois').onclick = () => { fecharModal(); };
-          },
-          fechar: () => { if (!feito) toast('Ficou na lista de 2ª contagem', 'girar'); i++; desenhar(); } });
-      } else {
-        toast(r.tipo === 'igual' ? 'Bateu com o sistema' : r.tipo === 'confirmado' ? 'Confirmado e ajustado' : 'Ajustado', r.tipo === 'igual' ? 'ok' : 'raio');
-        i++; desenhar();
-      }
+
+    const b = el.querySelector('#b');
+    b.oninput = () => { busca = b.value; const pos = b.selectionStart; lista(); const n = el.querySelector('#b'); n.focus(); n.setSelectionRange(pos, pos); };
+    b.onkeydown = (e) => { if (e.key === 'Enter') { const p = D.produtos.find(x => x.ean === b.value.trim()); if (p) abrir(p.id); } };
+    el.querySelectorAll('[data-c]').forEach(x => x.onclick = () => { cor = +x.dataset.c; suspeitos = false; lista(); });
+    el.querySelector('[data-s]').onclick = () => { suspeitos = !suspeitos; cor = 0; lista(); };
+    el.querySelectorAll('[data-abrir]').forEach(x => x.onclick = () => abrir(x.dataset.abrir));
+    el.querySelector('#ler').onclick = () => lerCodigo(cod => { const p = D.produtos.find(x => x.ean === cod); p ? abrir(p.id) : toast('Código não cadastrado', 'alerta'); });
+    el.querySelector('#trocar').onclick = (e) => { e.preventDefault(); pedirNome(lista); };
+  }
+
+  function abrir(pid) {
+    if (!quem) return pedirNome(() => abrir(pid));
+    aberto = pid; window.scrollTo(0, 0); painel();
+  }
+
+  // ───────── painel de um produto ─────────
+  function painel() {
+    clearInterval(tique);
+    const p = prod(aberto);
+    if (!p) { aberto = null; return lista(); }
+    const c = rascunhoContagem(p.id, quem);
+    const co = corredor(p.cor);
+    const ult = D.contagens.find(x => x.pid === p.id);
+    const temAlgo = () => !!(c.inicio || totalPartes(p, c.partes));
+    el.innerHTML = `
+      <div class="ctPainel">
+        <button class="btn liso p" id="voltar" style="margin-bottom:8px">${ic('esq')}Lista e histórico</button>
+        <div class="card pad col" style="gap:14px">
+          <div><div class="dica" style="font-size:12.5px;font-weight:700;letter-spacing:.4px;text-transform:uppercase">C${co.id} · ${co.nome}</div>
+            <h2 style="font-size:21px;letter-spacing:-.3px;margin-top:4px">${esc(p.nome)}</h2>
+            <div class="dica" style="font-size:13px">${p.ean}${comCaixa(p) ? ` · caixa com ${p.cx} un` : ''}${ult ? ` · última contagem ${hora(ult.t)}` : ''}</div></div>
+
+          <div class="relogioCx ${c.inicio ? 'ligado' : ''}" id="rel">${blocoRelogio(p, c)}</div>
+
+          <div class="col" style="gap:10px">${c.partes.map((x, k) => parte(p, x, k)).join('')}</div>
+          ${LOCAIS_EXTRA.some(l => !c.partes.some(x => x.local === l)) ? `<div class="chips">${LOCAIS_EXTRA.filter(l => !c.partes.some(x => x.local === l)).map(l => `<button class="chip" data-add="${l}">+ ${l}</button>`).join('')}</div>` : ''}
+
+          <div class="somaCx" id="soma">${blocoSoma(p, c)}</div>
+
+          <button class="demoFis" id="demo" style="align-self:center;margin:0" title="Só na demonstração">${ic('olho')}Demonstração: preencher como está na loja</button>
+          <div class="resC" style="margin-top:0">
+            <button class="btn g" id="depois">Continuar depois</button>
+            <button class="btn pri g" id="fim">${ic('ok')}Finalizar</button>
+          </div>
+          <button class="btn liso p per" id="descartar" style="align-self:center" ${temAlgo() ? '' : 'hidden'}>Descartar esta contagem</button>
+        </div>
+      </div>`;
+
+    const relEl = () => el.querySelector('#rel');
+    function ligarRelogio() {
+      const ini = relEl().querySelector('#iniciar'); ini && (ini.onclick = () => { iniciarContagem(p.id, quem); atualizarRelogio(); el.querySelector('.parte input')?.focus(); });
+      const z = relEl().querySelector('#zerar'); z && (z.onclick = () => { c.inicio = Date.now(); c.vendidos = 0; salvar(); atualizarRelogio(); atualizarSoma(); toast('Relógio reiniciado agora', 'relogio'); });
+    }
+    function atualizarRelogio() { const r = relEl(); if (!r) return; r.className = 'relogioCx ' + (c.inicio ? 'ligado' : ''); r.innerHTML = blocoRelogio(p, c); ligarRelogio(); el.querySelector('#descartar').hidden = !temAlgo(); }
+    function atualizarSoma() { const s = el.querySelector('#soma'); if (s) s.innerHTML = blocoSoma(p, c); el.querySelector('#descartar').hidden = !temAlgo(); }
+    function garantirRelogio() { if (!c.inicio) { iniciarContagem(p.id, quem); toast('Relógio ligado', 'relogio'); atualizarRelogio(); } }
+    function finalizar() {
+      if (!c.partes.some(x => x.cx !== null || x.un !== null)) { toast('Digite o que contou em pelo menos um local', 'alerta'); el.querySelector('.parte input')?.focus(); return; }
+      const r = registrarContagem(p.id, totalPartes(p, c.partes), quem, { partes: c.partes });
+      toast(r.tipo === 'igual' ? 'Bateu com o sistema' : r.tipo === 'grande' ? 'Ajustado. Diferença grande: vale conferir' : 'Ajustado no sistema', r.tipo === 'igual' ? 'ok' : 'raio');
+      aberto = null; busca = ''; lista();
+    }
+    function sair() { if (!temAlgo()) p.contando = null; salvar(); aberto = null; lista(); }
+
+    el.querySelector('#voltar').onclick = sair;
+    el.querySelector('#depois').onclick = () => { toast(temAlgo() ? 'Salvo em andamento' : 'Nada contado ainda', 'relogio'); sair(); };
+    el.querySelector('#fim').onclick = finalizar;
+    el.querySelector('#descartar').onclick = async () => { if (await confirmar('Descartar contagem', 'Apaga o que foi digitado deste produto e desliga o relógio. Nada vai para o sistema.', 'Descartar')) { descartarContagem(p.id); aberto = null; lista(); } };
+    el.querySelector('#demo').onclick = () => {
+      garantirRelogio();
+      const r = p.estReal, area = p.un === 'KG' ? Math.round(r * .35 * 10) / 10 : Math.round(r * .35);
+      const dividir = (q) => comCaixa(p) ? { cx: Math.floor(q / p.cx), un: Math.round(q % p.cx) } : { cx: null, un: Math.round(q * 1000) / 1000 };
+      Object.assign(c.partes[0], dividir(area)); Object.assign(c.partes[1], dividir(r - area));
+      p.contando = c; salvar(); painel();
     };
-    el.querySelector('#ok').onclick = confirmar;
-    setTimeout(() => cq.focar(), 50);
-  };
-
-  function pedirNome() {
-    el.innerHTML = `<div class="contar"><div class="card cartaoC">
-      <div class="bola z" style="margin:0 auto 10px;width:52px;height:52px;border-radius:16px">${ic('pessoas')}</div>
-      <h2>Quem vai contar?</h2><p class="dica">O nome fica registrado em cada ajuste.</p>
-      <input type="text" id="nome" placeholder="Seu nome" style="margin-top:16px;text-align:center;font-size:17px" value="">
-      <div class="chips" style="justify-content:center;margin-top:12px">${['Lucas', 'Juliana', 'Fernanda', 'Rodrigo'].map(x => `<button class="chip" data-n="${x}">${x}</button>`).join('')}</div>
-      <button class="btn pri g bloco" style="margin-top:18px" id="ir">Começar</button></div></div>`;
-    const inp = el.querySelector('#nome');
-    const ir = () => { if (!inp.value.trim()) { inp.focus(); return; } quem = inp.value.trim(); localStorage.setItem(QUEM, quem); desenhar(); };
-    el.querySelectorAll('[data-n]').forEach(b => b.onclick = () => { inp.value = b.dataset.n; ir(); });
-    el.querySelector('#ir').onclick = ir;
-    inp.onkeydown = e => { if (e.key === 'Enter') ir(); };
-    inp.focus();
+    el.querySelectorAll('[data-add]').forEach(b => b.onclick = () => { c.partes.push({ local: b.dataset.add, cx: null, un: null }); p.contando = c; salvar(); painel(); el.querySelector(`.parte[data-k="${c.partes.length - 1}"] input`)?.focus(); });
+    ligarRelogio();
+    el.querySelectorAll('.parte').forEach(pt => {
+      const k = +pt.dataset.k;
+      pt.querySelectorAll('input').forEach(inp => {
+        inp.oninput = () => {
+          garantirRelogio();
+          const v = parseFloat(String(inp.value).replace(',', '.'));
+          c.partes[k][inp.dataset.f] = isNaN(v) ? null : Math.max(0, v);
+          p.contando = c; salvar(); atualizarSoma();
+        };
+        inp.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); const todos = [...el.querySelectorAll('.parte input')]; const i = todos.indexOf(inp); todos[i + 1] ? todos[i + 1].focus() : finalizar(); } };
+      });
+      pt.querySelectorAll('[data-d]').forEach(b => b.onclick = () => {
+        const inp = pt.querySelector(`input[data-f="${b.dataset.f}"]`);
+        inp.value = Math.max(0, Math.round(((parseFloat(String(inp.value).replace(',', '.')) || 0) + +b.dataset.d) * 1000) / 1000);
+        inp.oninput();
+      });
+      const rm = pt.querySelector('[data-rm]'); rm && (rm.onclick = () => { c.partes.splice(k, 1); salvar(); painel(); });
+    });
+    tique = setInterval(() => { const t = el.querySelector('#tempo'); if (t && c.inicio) t.textContent = relogio(Date.now() - c.inicio); }, 1000);
   }
 
-  function fim() {
-    const ajust = feitos.filter(f => f.r.tipo === 'ajustado' || f.r.tipo === 'confirmado');
-    const recont = feitos.filter(f => f.r.tipo === 'recontar');
-    const iguais = feitos.filter(f => f.r.tipo === 'igual');
-    const valor = ajust.reduce((a, f) => a + f.r.diff * f.p.custo, 0);
-    el.innerHTML = `<div class="contar"><div class="card cartaoC">
-      <div class="bola" style="margin:0 auto 10px;width:56px;height:56px;border-radius:18px">${ic('ok')}</div>
-      <h2>Contagem concluída</h2><p class="dica">${feitos.length} de ${itens.length} itens contados${itens.length - feitos.length ? ` · ${itens.length - feitos.length} pulados` : ''}</p>
-      <div class="grade g3 mt2" style="text-align:left">
-        <div class="card kpi" style="box-shadow:none"><span class="rot">Bateram</span><span class="val num">${iguais.length}</span></div>
-        <div class="card kpi" style="box-shadow:none"><span class="rot">Ajustados</span><span class="val num">${ajust.length}</span></div>
-        <div class="card kpi" style="box-shadow:none"><span class="rot">Recontar</span><span class="val num l">${recont.length}</span></div>
-      </div>
-      ${ajust.length ? `<p class="dica mt">Diferença total ajustada: <b class="${valor >= 0 ? 'pos' : 'neg'}">${valor >= 0 ? '+' : ''}${valor.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</b> a preço de custo.</p>` : ''}
-      ${D.integ.gestora.ligado ? `<div class="aviso v mt" style="text-align:left">${ic('plug')}<div>Ajustes enviados para a Gestora automaticamente.</div></div>` : `<div class="aviso mt" style="text-align:left">${ic('plug')}<div>Ligue a integração com a Gestora para os ajustes irem direto para o sistema de gestão. Por enquanto dá para exportar a planilha em <b>Ajustes feitos</b>.</div></div>`}
-      <div class="resC"><a class="btn g" href="#/estoque/ajustes">Ver ajustes</a><a class="btn pri g" href="#/estoque/corredores">Próximo corredor</a></div>
-    </div></div>`;
+  function pedirNome(depois) {
+    modal({ titulo: 'Quem está contando?', corpo: `<p class="dica">O nome fica no histórico de cada contagem.</p>
+      <input type="text" id="nome" placeholder="Seu nome" value="${esc(quem)}" autofocus>
+      <div class="chips">${['Lucas', 'Juliana', 'Fernanda', 'Rodrigo'].map(x => `<button class="chip" data-n="${x}">${x}</button>`).join('')}</div>`,
+      pe: `<button class="btn pri" id="okN">Continuar</button>`,
+      montar: j => {
+        const inp = j.querySelector('#nome');
+        const ir = () => { if (!inp.value.trim()) { inp.focus(); return; } quem = inp.value.trim(); localStorage.setItem(QUEM, quem); fecharModal(); depois && depois(); };
+        j.querySelectorAll('[data-n]').forEach(b => b.onclick = () => { inp.value = b.dataset.n; ir(); });
+        j.querySelector('#okN').onclick = ir; inp.onkeydown = e => { if (e.key === 'Enter') ir(); };
+      } });
   }
 
-  desenhar();
+  aberto ? abrir(aberto) : lista();
+  const sai = ouvir((tipo, v) => {
+    if (tipo === 'venda' && aberto && v.pid === aberto) {
+      const p = prod(aberto); if (!p.contando?.inicio) return;
+      const s = el.querySelector('#soma'); if (s) s.innerHTML = blocoSoma(p, p.contando);
+      const r = el.querySelector('#vendRel'); if (r) r.textContent = vendidosTxt(p.contando, p);
+      const rel = el.querySelector('#rel'); if (rel) { rel.classList.remove('pisca'); void rel.offsetWidth; rel.classList.add('pisca'); }
+    }
+  });
+  return () => { clearInterval(tique); sai(); };
+}
+
+const vendidosTxt = (c, p) => { const v = c?.vendidos || 0; return v ? `${fmtQ(v, p.un)} passou no caixa desde o início · será descontado` : 'nada deste produto passou no caixa desde o início'; };
+
+function blocoRelogio(p, c) {
+  if (!c?.inicio) return `<div class="fila" style="flex-wrap:nowrap"><span class="bola z">${ic('relogio')}</span><div style="flex:1;min-width:0"><b>Relógio da contagem</b><div class="dica" style="font-size:12.5px">Liga sozinho quando você digitar. O que vender enquanto você conta é descontado.</div></div><button class="btn p pri" id="iniciar">Começar</button></div>`;
+  return `<div class="fila" style="flex-wrap:nowrap"><span class="bola l">${ic('relogio')}</span><div style="flex:1;min-width:0"><b><span id="tempo" class="num">${relogio(Date.now() - c.inicio)}</span> <span class="dica" style="font-weight:500">· desde ${hora(c.inicio)}</span></b>
+    <div class="dica" style="font-size:12.5px" id="vendRel">${vendidosTxt(c, p)}</div></div><button class="btn p liso" id="zerar" title="Reiniciar o relógio agora" aria-label="Reiniciar o relógio">${ic('girar')}</button></div>`;
+}
+
+function parte(p, x, k) {
+  const cx = comCaixa(p);
+  const passo = p.un === 'KG' ? 0.1 : 1;
+  const campo = (f, rot, pas) => `<div class="mini"><span>${rot}</span><div class="stp"><button type="button" data-d="-${pas}" data-f="${f}" aria-label="Menos">−</button>
+    <input data-f="${f}" type="number" inputmode="decimal" min="0" step="${pas}" placeholder="0" value="${x[f] ?? ''}" aria-label="${rot}, ${esc(x.local)}">
+    <button type="button" data-d="${pas}" data-f="${f}" aria-label="Mais">+</button></div></div>`;
+  return `<div class="parte" data-k="${k}">
+    <div class="fila" style="justify-content:space-between;flex-wrap:nowrap"><b>${esc(x.local)}</b>${k > 1 ? `<button class="btn liso p" data-rm="${k}" aria-label="Remover local">${ic('x')}</button>` : `<span class="dica" style="font-size:12.5px">${k === 0 ? 'gôndola, ilha, balcão' : 'estoque, câmara'}</span>`}</div>
+    <div class="campos">${cx ? campo('cx', 'Caixas', 1) : ''}${campo('un', p.un === 'KG' ? 'Quilos' : p.un === 'DZ' ? 'Dúzias' : cx ? 'Unidades soltas' : 'Unidades', passo)}</div>
+  </div>`;
+}
+
+function blocoSoma(p, c) {
+  const tot = totalPartes(p, c.partes);
+  const vend = c.inicio ? c.vendidos || 0 : 0;
+  const fin = Math.round((tot - vend) * 1000) / 1000;
+  const linhas = c.partes.filter(x => +x.cx || +x.un).map(x => `<div class="convL"><span>${esc(x.local)}</span><span>${comoDigitou(p, [x])}</span></div>`).join('');
+  return `${linhas}
+    <div class="convL tot"><span>Total contado</span><span><b>${comoDigitou(p, c.partes)}</b>${comCaixa(p) && tot >= p.cx ? ` <span class="dica">= ${fmtQ(tot, p.un)}</span>` : ''}</span></div>
+    ${vend ? `<div class="convL menos"><span>${ic('carrinho')}Vendido durante a contagem</span><b>− ${fmtQ(vend, p.un)}</b></div>` : ''}
+    <div class="convL sis"><span>${ic('plug')}Fica no sistema</span><b>${fmtSis(p, fin)}</b></div>`;
 }
 
 /** Lê código de barras pela câmera (BarcodeDetector no Chrome/Android); senão, digita. */
@@ -151,76 +254,4 @@ function lerCodigo(achou) {
     },
     fechar: () => { parar = true; stream && stream.getTracks().forEach(t => t.stop()); },
   });
-}
-
-// ── Campo de quantidade: conta em unidades OU em caixas fechadas + soltas, e mostra como entra no sistema ──
-const MODO = 'lucas_modo_contagem';
-const podeCaixa = (p) => p.cx > 1 && p.un === 'UN';
-const nomeUn = (p) => p.un === 'KG' ? 'quilos' : p.un === 'DZ' ? 'dúzias' : 'unidades';
-
-const stepper = (cls, rotulo, passo) => `<div class="stp"><button type="button" data-d="-${passo}" aria-label="Menos ${rotulo}">−</button>
-  <input class="${cls}" type="number" inputmode="decimal" min="0" step="${passo}" placeholder="0" aria-label="${rotulo}">
-  <button type="button" data-d="${passo}" aria-label="Mais ${rotulo}">+</button></div>`;
-
-function campoQtd(p) {
-  const cx = podeCaixa(p);
-  const modo = cx ? (localStorage.getItem(MODO) || 'cx') : 'un';
-  const passo = p.un === 'KG' ? 0.1 : 1;
-  return `<div class="campoQ" data-modo="${modo}">
-    ${cx ? `<div class="seg" role="tablist" aria-label="Contar em"><button type="button" data-m="un">Unidades</button><button type="button" data-m="cx">Caixas</button></div>` : ''}
-    <div class="soUn">${stepper('qUn', nomeUn(p), passo)}<div class="un">${nomeUn(p)} · prateleira + depósito</div></div>
-    ${cx ? `<div class="soCx">
-      <div class="linhaCx"><div><b>Caixas fechadas</b><span>de ${p.cx} un cada</span></div>${stepper('qCx', 'caixas', 1)}</div>
-      <div class="linhaCx"><div><b>Unidades soltas</b><span>caixa aberta, gôndola</span></div>${stepper('qSol', 'unidades soltas', 1)}</div>
-    </div>` : ''}
-    <div class="conv" aria-live="polite"></div>
-  </div>`;
-}
-
-function ligarQtd(raiz, p, aoEnter) {
-  const num = (inp) => { const v = parseFloat(String(inp?.value ?? '').replace(',', '.')); return isNaN(v) ? NaN : v; };
-  const qUn = raiz.querySelector('.qUn'), qCx = raiz.querySelector('.qCx'), qSol = raiz.querySelector('.qSol');
-  const modo = () => raiz.dataset.modo;
-  const valor = () => {
-    if (modo() === 'un') return num(qUn);
-    const c = num(qCx), s = num(qSol);
-    if (isNaN(c) && isNaN(s)) return NaN;
-    return (isNaN(c) ? 0 : c) * p.cx + (isNaN(s) ? 0 : s);
-  };
-  const conv = () => {
-    const v = valor(), el = raiz.querySelector('.conv');
-    if (isNaN(v)) { el.innerHTML = podeCaixa(p) ? `<span class="dica">Conte do jeito mais fácil. A Central converte para ${p.unSis === 'CX' ? 'caixas, como está no sistema' : 'unidades, como está no sistema'}.</span>` : ''; return; }
-    const total = modo() === 'cx' ? `${fmtCx(p, v)} = <b>${fmtQ(v, p.un)}</b>` : (podeCaixa(p) && v >= p.cx ? `<b>${fmtQ(v, p.un)}</b> = ${fmtCx(p, v)}` : `<b>${fmtQ(v, p.un)}</b>`);
-    el.innerHTML = `<div class="convL"><span>Contado</span><span>${total}</span></div>
-      <div class="convL sis"><span>${ic('plug')}Entra no sistema como</span><b>${fmtSis(p, v)}</b></div>`;
-  };
-  const trocar = (m) => {
-    const v = valor();
-    raiz.dataset.modo = m; localStorage.setItem(MODO, m);
-    raiz.querySelectorAll('[data-m]').forEach(b => b.classList.toggle('ativo', b.dataset.m === m));
-    if (!isNaN(v)) preencher(v); else conv();
-    focar();
-  };
-  const preencher = (v) => {
-    if (modo() === 'un' || !qCx) { qUn.value = Math.round(v * 1000) / 1000; }
-    else { const c = Math.floor(v / p.cx); qCx.value = c; qSol.value = Math.round(v - c * p.cx); }
-    conv();
-  };
-  const focar = () => { const i = modo() === 'un' ? qUn : qCx; i && i.focus({ preventScroll: true }); };
-  raiz.querySelectorAll('[data-m]').forEach(b => { b.classList.toggle('ativo', b.dataset.m === modo()); b.onclick = () => trocar(b.dataset.m); });
-  raiz.querySelectorAll('.stp').forEach(st => {
-    const inp = st.querySelector('input');
-    st.querySelectorAll('[data-d]').forEach(b => b.onclick = () => { const d = +b.dataset.d; inp.value = Math.max(0, Math.round(((num(inp) || 0) + d) * 1000) / 1000); conv(); });
-  });
-  raiz.querySelectorAll('input').forEach(inp => {
-    inp.oninput = conv;
-    inp.onkeydown = (e) => {
-      if (e.key !== 'Enter') return;
-      e.preventDefault();
-      if (inp === qCx) { qSol.focus(); return; } // caixas → soltas → confirma
-      aoEnter();
-    };
-  });
-  conv();
-  return { valor, preencher, focar };
 }
