@@ -1,0 +1,420 @@
+// Estado da loja (demonstração), regras de negócio e simulação do caixa.
+// Tudo fica no localStorage do navegador; "Restaurar demonstração" em Ajustes recria do zero.
+const CHAVE = 'lucas_central_v1';
+const DIA = 864e5, H = 36e5, MIN = 6e4;
+
+function sorteio(seed) { return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+
+export const CORREDORES = [
+  { id: 1, nome: 'Mercearia', cor: '#0A5BB5' },
+  { id: 2, nome: 'Bebidas', cor: '#E2681C' },
+  { id: 3, nome: 'Limpeza', cor: '#0B8F6A' },
+  { id: 4, nome: 'Higiene e perfumaria', cor: '#6D4AE0' },
+  { id: 5, nome: 'Frios e laticínios', cor: '#2563EB' },
+  { id: 6, nome: 'Hortifruti', cor: '#3F9C2F' },
+  { id: 7, nome: 'Padaria e matinais', cor: '#B86E00' },
+  { id: 8, nome: 'Pet e bazar', cor: '#C93A40' },
+];
+
+// nome, corredor, unidade, unidades por caixa, custo, venda média/dia, perecível(dias de validade típica)
+const CATALOGO = [
+  ['Arroz branco tipo 1 5 kg',1,'UN',6,22.4,14],['Arroz parboilizado 5 kg',1,'UN',6,21.9,5],['Feijão carioca 1 kg',1,'UN',10,6.9,18],
+  ['Feijão preto 1 kg',1,'UN',10,7.4,6],['Açúcar refinado 1 kg',1,'UN',10,3.9,16],['Açúcar cristal 5 kg',1,'UN',6,17.8,5],
+  ['Óleo de soja 900 ml',1,'UN',20,6.2,20],['Macarrão espaguete 500 g',1,'UN',20,3.1,15],['Macarrão parafuso 500 g',1,'UN',20,3.3,9],
+  ['Café torrado e moído 500 g',1,'UN',10,17.9,13],['Farinha de trigo 1 kg',1,'UN',10,4.2,8],['Molho de tomate sachê 300 g',1,'UN',24,1.9,17],
+  ['Sal refinado 1 kg',1,'UN',10,1.6,5],['Leite condensado 395 g',1,'UN',27,5.1,9],['Sardinha em óleo 125 g',1,'UN',50,4.6,6],
+  ['Milho verde lata 170 g',1,'UN',24,2.9,7],['Extrato de tomate 140 g',1,'UN',24,2.1,6],
+  ['Refrigerante cola 2 L',2,'UN',6,6.9,24],['Refrigerante guaraná 2 L',2,'UN',6,5.6,18],['Água mineral 1,5 L',2,'UN',6,1.7,20],
+  ['Cerveja pilsen lata 350 ml',2,'UN',12,2.9,48],['Cerveja puro malte lata 350 ml',2,'UN',12,3.6,22],['Suco de uva integral 1 L',2,'UN',6,9.8,4],
+  ['Energético lata 473 ml',2,'UN',6,6.4,6],['Água de coco 1 L',2,'UN',12,5.9,4],
+  ['Sabão em pó 1,6 kg',3,'UN',9,14.9,7],['Detergente líquido 500 ml',3,'UN',24,1.9,19],['Amaciante 2 L',3,'UN',6,9.9,6],
+  ['Água sanitária 2 L',3,'UN',6,4.2,9],['Desinfetante 2 L',3,'UN',6,6.3,6],['Esponja dupla face c/3',3,'UN',20,2.6,7],
+  ['Papel toalha c/2',3,'UN',12,4.9,5],['Saco de lixo 50 L c/10',3,'UN',20,4.4,4],
+  ['Papel higiênico folha dupla c/12',4,'UN',8,15.8,12],['Creme dental 90 g',4,'UN',12,3.2,10],['Sabonete 85 g',4,'UN',12,1.7,15],
+  ['Shampoo 350 ml',4,'UN',12,9.8,4],['Desodorante aerosol 150 ml',4,'UN',12,10.4,5],['Absorvente c/8',4,'UN',24,4.1,4],
+  ['Fralda infantil G c/30',4,'UN',4,39.9,3],
+  ['Leite UHT integral 1 L',5,'UN',12,4.3,42,120],['Iogurte morango 900 g',5,'UN',8,7.1,6,30],['Queijo muçarela fatiado kg',5,'KG',1,36.5,4,25],
+  ['Presunto fatiado kg',5,'KG',1,26.9,4,20],['Manteiga com sal 200 g',5,'UN',12,9.6,5,90],['Margarina 500 g',5,'UN',12,6.4,9,120],
+  ['Requeijão cremoso 200 g',5,'UN',12,6.2,6,60],['Ovos brancos dúzia',5,'DZ',30,8.9,12,28],
+  ['Banana nanica kg',6,'KG',1,3.2,22,6],['Tomate kg',6,'KG',1,5.4,16,8],['Batata kg',6,'KG',1,4.1,15,20],
+  ['Cebola kg',6,'KG',1,3.8,12,25],['Alface crespa un',6,'UN',1,1.9,10,4],['Laranja pera kg',6,'KG',1,2.9,9,12],['Maçã gala kg',6,'KG',1,7.4,7,20],
+  ['Pão de forma tradicional',7,'UN',10,6.3,9,10],['Biscoito recheado 130 g',7,'UN',40,1.9,22],['Biscoito cream cracker 350 g',7,'UN',20,4.1,8],
+  ['Achocolatado em pó 370 g',7,'UN',24,6.9,6],['Cereal matinal 300 g',7,'UN',12,9.4,3],['Torrada tradicional 160 g',7,'UN',20,4.4,3],
+  ['Ração cães adulto 1 kg',8,'UN',10,9.8,4],['Ração gatos 1 kg',8,'UN',10,12.4,3],['Areia higiênica 4 kg',8,'UN',6,9.1,2],
+  ['Pilha alcalina AA c/2',8,'UN',12,7.9,3],['Carvão vegetal 3 kg',8,'UN',8,10.9,5],['Copo descartável 200 ml c/100',8,'UN',25,4.6,4],
+];
+
+const MARGEM = { 1: 24, 2: 28, 3: 32, 4: 35, 5: 27, 6: 45, 7: 30, 8: 34 };
+
+export const FORNECEDORES_BASE = [
+  { id: 'f1', nome: 'Distribuidora Oeste Paulista', contato: 'Rogério', fone: '5518991110001', prazo: 2, minimo: 800, cors: [1, 3, 4, 7] },
+  { id: 'f2', nome: 'Atacado Regional', contato: 'Cíntia', fone: '5518991110002', prazo: 3, minimo: 1200, cors: [1, 2, 3, 4, 7, 8] },
+  { id: 'f3', nome: 'Laticínios Vale Verde', contato: 'Marcos', fone: '5518991110003', prazo: 1, minimo: 400, cors: [5] },
+  { id: 'f4', nome: 'Bebidas do Interior', contato: 'Paula', fone: '5518991110004', prazo: 2, minimo: 600, cors: [2] },
+  { id: 'f5', nome: 'Ceasa Hortifruti', contato: 'Seu Zé', fone: '5518991110005', prazo: 1, minimo: 250, cors: [6] },
+  { id: 'f6', nome: 'Comercial Limpa Tudo', contato: 'Jéssica', fone: '5518991110006', prazo: 4, minimo: 500, cors: [3, 4, 8] },
+];
+
+// Fluxo de clientes por hora (0–23), usado para achar horário de contagem e para a simulação.
+export const FLUXO = [0,0,0,0,0,0,0,18,34,46,58,72,64,48,36,31,46,70,92,86,52,0,0,0];
+
+export const arred = (v, regra = '90') => {
+  if (regra === 'nada') return Math.round(v * 100) / 100;
+  const base = Math.floor(v);
+  const cents = { '99': .99, '90': .9, '49': .49 }[regra];
+  // final mais próximo do valor calculado (ex.: 9,02 → 8,90 e não 9,90)
+  const r = [base - 1 + cents, base + cents, base + 1 + cents].filter(x => x > 0).sort((a, b) => Math.abs(a - v) - Math.abs(b - v))[0];
+  return Math.round(r * 100) / 100;
+};
+
+function criar() {
+  const r = sorteio(20261204);
+  const agora = Date.now();
+  const produtos = CATALOGO.map((c, i) => {
+    const [nome, cor, un, cx, custo, vd, pere] = c;
+    const preco = arred(custo * (1 + (MARGEM[cor] + (r() * 8 - 4)) / 100));
+    const tendencia = 1 + (r() - .45) * .5;
+    const hist = Array.from({ length: 8 }, (_, s) => Math.max(0, Math.round(vd * 7 * (1 + (r() - .5) * .3) * (s >= 6 ? tendencia : 1))));
+    const real = Math.max(0, Math.round(vd * (2 + r() * 9)));
+    let sis = real;
+    const sorte = r();
+    let sinal = null;
+    if (sorte < .12) { sis = -Math.round(1 + r() * vd); sinal = 'negativo'; }
+    else if (sorte < .24) { sis = Math.round(real + vd * (3 + r() * 6)); sinal = 'fantasma'; }
+    else if (sorte < .42) { sis = Math.max(0, Math.round(real * (.4 + r() * .4))); }
+    else if (sorte < .56) { sis = Math.round(real * (1.3 + r() * .8)); }
+    let realF = real;
+    if (sinal === 'fantasma' && r() < .7) realF = 0; // sistema diz que tem, prateleira vazia
+    const forn = FORNECEDORES_BASE.filter(f => f.cors.includes(cor)).map(f => f.id);
+    const p = {
+      id: 'p' + (i + 1), ean: '789' + String(100000000 + Math.floor(r() * 899999999)).padStart(10, '0'),
+      nome, cor, un, cx, custo, preco, vd, hist, estSis: sis, estReal: realF, forn,
+      contadoEm: null, ultVenda: realF > 0 ? agora - Math.round(r() * 3 * H) : agora - Math.round((1 + r() * 4) * DIA),
+      emPedido: 0, pend: null, lotes: [],
+    };
+    if (pere) {
+      const nl = 1 + Math.floor(r() * 2);
+      for (let k = 0; k < nl; k++) p.lotes.push({ qtd: Math.max(1, Math.round(realF / nl)), vence: agora + Math.round((1 + r() * pere) * DIA) });
+    }
+    return p;
+  });
+  // Hortifruti contado ontem: começa com uma pequena parte confiável.
+  produtos.filter(p => p.cor === 6).forEach(p => { p.estSis = p.estReal; p.contadoEm = agora - 20 * H; });
+
+  const hoje = new Date(); const hAgora = hoje.getHours();
+  const vendasHora = FLUXO.map((f, h) => h < hAgora ? Math.round(f * (38 + r() * 14)) : 0);
+
+  return {
+    v: 1, criadoEm: agora,
+    loja: { nome: 'Lucas Supermercados', cidade: 'Presidente Prudente', fone: '5518999990000', endereco: 'Av. Brasil, 1500 · Centro', horario: 'Seg a sáb 7h às 21h · Dom 7h às 13h', entrega: 6.9, entregaMin: 60 },
+    produtos, fornecedores: FORNECEDORES_BASE.map(f => ({ ...f })),
+    contagens: [], ajustes: [], cotacoes: [], pedidos: [],
+    precos: { margens: { ...MARGEM }, regra: '90', limite: 12, historico: [] },
+    zap: { ligado: true, boasVindas: 'Olá! 👋 Aqui é o atendimento do *Lucas Supermercados*. Como posso ajudar?', pedidos: seedPedidosZap(produtos, agora), conversasHoje: 37 },
+    area: { feitos: [] },
+    vagas: seedVagas(agora), candidatos: seedCandidatos(agora),
+    integ: { gestora: { ligado: false, url: '', token: '' }, pdv: { ligado: true, modo: 'demo' }, whatsapp: { ligado: false, numero: '', token: '' }, meta: { ligado: false }, cameras: { ligado: true, qtd: 6 }, email: { ligado: false, remetente: '' } },
+    vendasHora, feed: [], vendasDia: vendasHora.reduce((a, b) => a + b, 0) * 1, cupons: Math.round(vendasHora.reduce((a, b) => a + b, 0) / 38),
+    sim: true,
+  };
+}
+
+function seedPedidosZap(produtos, agora) {
+  const pega = (nome) => produtos.find(p => p.nome.startsWith(nome));
+  const mk = (cli, fone, itens, min, st, modo) => ({ id: 'w' + Math.round(agora / 1000 - min * 60), cliente: cli, fone, t: agora - min * MIN, status: st, modo,
+    itens: itens.map(([n, q]) => { const p = pega(n); return { pid: p.id, nome: p.nome, qtd: q, preco: p.preco }; }) });
+  return [
+    mk('Dona Cida', '5518997712233', [['Arroz branco', 1], ['Feijão carioca', 2], ['Óleo de soja', 2], ['Café torrado', 1]], 22, 'novo', 'entrega'),
+    mk('Henrique', '5518996633210', [['Cerveja pilsen', 12], ['Carvão vegetal', 1], ['Refrigerante cola', 2]], 64, 'separando', 'retirada'),
+    mk('Patrícia', '5518991144556', [['Leite UHT', 12], ['Pão de forma', 2], ['Margarina', 1]], 150, 'entregue', 'entrega'),
+  ];
+}
+function seedVagas(agora) {
+  return [
+    { id: 'v1', cargo: 'Repositor(a)', turno: 'Manhã · 7h às 15h20', salario: 'R$ 1.850 + VT + VA', requisitos: 'Disponibilidade aos sábados. Experiência é um diferencial, não obrigatória.', criadaEm: agora - 3 * DIA, aberta: true, canais: ['instagram', 'whatsapp', 'facebook'] },
+    { id: 'v2', cargo: 'Operador(a) de caixa', turno: 'Tarde · 13h às 21h20', salario: 'R$ 1.900 + VT + VA', requisitos: 'Ensino médio completo. Boa comunicação e agilidade.', criadaEm: agora - 1 * DIA, aberta: true, canais: ['instagram', 'whatsapp'] },
+  ];
+}
+function seedCandidatos(agora) {
+  const c = (id, vaga, nome, bairro, exp, disp, fase, h) => ({ id, vaga, nome, fone: '55189' + String(90000000 + id.length * 1234567 + nome.length * 99991).slice(0, 8), bairro, exp, disp, fase, t: agora - h * H, origem: ['Instagram', 'Grupo de WhatsApp', 'Facebook'][nome.length % 3] });
+  return [
+    c('c1', 'v1', 'Ana Beatriz Souza', 'Jardim Bongiovani', '1 ano de repositora em atacado', 'Manhã e sábados', 'novo', 5),
+    c('c2', 'v1', 'Carlos Henrique Lima', 'Centro', 'Sem experiência, primeiro emprego', 'Qualquer horário', 'novo', 9),
+    c('c3', 'v1', 'Juliana Prado', 'Vila Marcondes', '3 anos em supermercado (reposição e câmara fria)', 'Manhã e sábados', 'entrevista', 30),
+    c('c4', 'v1', 'Rafael Martins', 'Parque São Matheus', '6 meses de estoquista', 'Só manhã, sem sábado', 'triagem', 40),
+    c('c5', 'v2', 'Larissa Gomes', 'Jardim Paulista', '2 anos de operadora de caixa', 'Tarde e noite', 'triagem', 12),
+    c('c6', 'v2', 'Mateus Oliveira', 'Ana Jacinta', 'Atendimento em lanchonete', 'Tarde', 'novo', 3),
+    c('c7', 'v1', 'Fernanda Alves', 'Cohab', '2 anos de repositora + empilhadeira', 'Manhã e sábados', 'contratado', 70),
+  ];
+}
+
+// ── persistência ──
+export let D = carregar();
+function carregar() {
+  try { const s = JSON.parse(localStorage.getItem(CHAVE)); if (s && s.v === 1) return s; } catch {}
+  const s = criar(); localStorage.setItem(CHAVE, JSON.stringify(s)); return s;
+}
+let pendente = null;
+export function salvar() { clearTimeout(pendente); pendente = setTimeout(() => localStorage.setItem(CHAVE, JSON.stringify(D)), 150); }
+export function restaurar() { localStorage.removeItem(CHAVE); D = criar(); localStorage.setItem(CHAVE, JSON.stringify(D)); }
+export const prod = (id) => D.produtos.find(p => p.id === id);
+export const forn = (id) => D.fornecedores.find(f => f.id === id);
+export const corredor = (id) => CORREDORES.find(c => c.id === id);
+window.addEventListener('storage', e => { if (e.key === CHAVE && e.newValue) { D = JSON.parse(e.newValue); avisar('externo'); } });
+
+// ── assinantes (telas que se atualizam sozinhas) ──
+const ouvintes = new Set();
+export const ouvir = (fn) => { ouvintes.add(fn); return () => ouvintes.delete(fn); };
+function avisar(tipo, dado) { ouvintes.forEach(f => { try { f(tipo, dado); } catch (e) { console.error(e); } }); }
+
+// ── simulação do caixa (PDV) ──
+let relogio = null;
+export function ligarSimulacao() {
+  if (relogio) return;
+  relogio = setInterval(() => {
+    if (!D.sim || document.hidden) return;
+    const h = new Date().getHours();
+    const fluxo = FLUXO[h] || 20;
+    if (Math.random() > .35 + fluxo / 160) return;
+    const lista = D.produtos;
+    const tot = lista.reduce((a, p) => a + p.vd, 0);
+    let x = Math.random() * tot, p = lista[0];
+    for (const q of lista) { x -= q.vd; if (x <= 0) { p = q; break; } }
+    if (p.estReal <= 0) return; // prateleira vazia: não vende (é assim que a ruptura aparece)
+    const q = p.un === 'KG' ? Math.round((.4 + Math.random() * 1.6) * 1000) / 1000 : (p.vd > 20 && Math.random() < .3 ? 2 + Math.floor(Math.random() * 4) : 1);
+    const qtd = Math.min(q, p.estReal);
+    p.estReal = Math.round((p.estReal - qtd) * 1000) / 1000;
+    p.estSis = Math.round((p.estSis - qtd) * 1000) / 1000;
+    p.ultVenda = Date.now();
+    const v = { t: Date.now(), pid: p.id, nome: p.nome, qtd, un: p.un, valor: qtd * p.preco, caixa: 1 + Math.floor(Math.random() * 4) };
+    D.feed.unshift(v); D.feed.length = Math.min(D.feed.length, 40);
+    D.vendasHora[h] = (D.vendasHora[h] || 0) + v.valor;
+    D.vendasDia += v.valor; if (Math.random() < .3) D.cupons++;
+    salvar(); avisar('venda', v);
+  }, 2600);
+}
+
+// ── contagem com a loja aberta ──
+export const tolerancia = (q) => Math.max(2, Math.ceil(Math.abs(q) * .08));
+export const confiavel = (p) => !!p.contadoEm && Date.now() - p.contadoEm < 30 * DIA && !p.pend;
+
+/** Registra a contagem de um item. Devolve { tipo: 'igual'|'ajustado'|'recontar'|'confirmado', diff }.
+ *  O estoque do sistema "no segundo da contagem" já desconta tudo o que passou no caixa até ali;
+ *  o que passar depois continua sendo baixado normalmente — por isso não é preciso fechar a loja. */
+export function registrarContagem(pid, qtd, quem = 'Equipe') {
+  const p = prod(pid), t = Date.now();
+  const sis = p.estSis;
+  const reg = { pid, t, qtd, sis, quem, rodada: p.pend ? 2 : 1 };
+  D.contagens.unshift(reg);
+  if (p.pend) {
+    // 2ª contagem: compara com a 1ª, descontando o que vendeu entre as duas.
+    const esperado = p.pend.qtd - (p.pend.sis - sis);
+    const bate = Math.abs(qtd - esperado) <= tolerancia(qtd);
+    const bateSis = Math.abs(qtd - sis) <= tolerancia(qtd);
+    if (!bate && !bateSis) {
+      // as duas contagens não batem entre si: fica para outra pessoa, em outro momento
+      p.pend = { qtd, sis, t, quem, tentativas: (p.pend.tentativas || 1) + 1 };
+      salvar(); avisar('contagem', reg);
+      return { tipo: 'recontar', diff: qtd - sis, bate: false };
+    }
+    aplicarAjuste(p, qtd, sis, quem, bate ? 'Confirmado na 2ª contagem' : 'Recontagem bateu com o sistema');
+    p.pend = null; salvar(); avisar('contagem', reg);
+    return { tipo: 'confirmado', diff: qtd - sis, bate: true };
+  }
+  const diff = qtd - sis;
+  if (Math.abs(diff) <= tolerancia(qtd)) {
+    aplicarAjuste(p, qtd, sis, quem, Math.abs(diff) < .001 ? 'Bateu com o sistema' : 'Diferença pequena, ajustada');
+    salvar(); avisar('contagem', reg);
+    return { tipo: Math.abs(diff) < .001 ? 'igual' : 'ajustado', diff };
+  }
+  p.pend = { qtd, sis, t, quem };
+  salvar(); avisar('contagem', reg);
+  return { tipo: 'recontar', diff };
+}
+function aplicarAjuste(p, qtd, sis, quem, motivo) {
+  const diff = Math.round((qtd - sis) * 1000) / 1000;
+  if (Math.abs(diff) > .0001) D.ajustes.unshift({ pid: p.id, nome: p.nome, t: Date.now(), antes: sis, depois: qtd, diff, valor: diff * p.custo, quem, motivo, enviado: !!D.integ.gestora.ligado });
+  p.estSis = qtd; p.contadoEm = Date.now();
+  // a "verdade" da demonstração passa a ser o que foi contado (a equipe pode errar de propósito)
+  p.estReal = Math.max(0, qtd);
+}
+
+/** Pontos de suspeita: por que este item deveria ser contado primeiro. */
+export function suspeitas(p) {
+  const s = [];
+  if (p.estSis < 0) s.push({ t: 'Estoque negativo no sistema', peso: 40, cls: 'r' });
+  const semVenda = (Date.now() - p.ultVenda) / H;
+  if (p.estSis > 0 && p.vd >= 3 && semVenda > 8) s.push({ t: `Sem venda há ${semVenda > 48 ? Math.round(semVenda / 24) + ' dias' : Math.round(semVenda) + ' h'} — pode estar faltando na gôndola`, peso: 35, cls: 'r' });
+  if (p.estSis > p.vd * 30 && p.vd > 0) s.push({ t: 'Estoque alto demais para o giro', peso: 18, cls: 'a' });
+  if (!p.contadoEm) s.push({ t: 'Nunca foi contado', peso: 12, cls: 'z' });
+  if (p.pend) s.push({ t: 'Aguardando 2ª contagem', peso: 50, cls: 'a' });
+  return s;
+}
+export function prioridade(p) {
+  if (confiavel(p)) return 0;
+  return suspeitas(p).reduce((a, x) => a + x.peso, 0) + p.vd * p.preco / 8;
+}
+
+export function resumoEstoque() {
+  const ps = D.produtos;
+  const valorTot = ps.reduce((a, p) => a + Math.max(0, p.vd) * p.preco, 0);
+  const valorConf = ps.filter(confiavel).reduce((a, p) => a + p.vd * p.preco, 0);
+  return {
+    pctConfiavel: valorTot ? valorConf / valorTot * 100 : 0,
+    itensConfiaveis: ps.filter(confiavel).length,
+    total: ps.length,
+    negativos: ps.filter(p => p.estSis < 0).length,
+    rupturas: ps.filter(p => suspeitas(p).some(s => s.t.startsWith('Sem venda'))).length,
+    recontar: ps.filter(p => p.pend).length,
+    ajusteValor: D.ajustes.reduce((a, x) => a + x.valor, 0),
+  };
+}
+
+export function horariosCalmos() {
+  const abertos = FLUXO.map((f, h) => ({ h, f })).filter(x => x.f > 0);
+  const ord = [...abertos].sort((a, b) => a.f - b.f);
+  return ord.slice(0, 3).map(x => x.h).sort((a, b) => a - b);
+}
+
+// ── compras ──
+export function mediaDia(p) {
+  const h = p.hist; // 8 semanas, a última é a mais recente
+  const pesos = [1, 1, 1, 1, 1.5, 1.5, 2, 2];
+  const m = h.reduce((a, v, i) => a + v * pesos[i], 0) / pesos.reduce((a, b) => a + b, 0) / 7;
+  const rec = (h[6] + h[7]) / 2, ant = (h[4] + h[5]) / 2;
+  return { media: m, tend: ant ? (rec - ant) / ant * 100 : 0 };
+}
+export function sugestao(p, diasEntrePedidos = 7) {
+  const { media, tend } = mediaDia(p);
+  const fs = p.forn.map(forn).filter(Boolean);
+  const prazo = fs.length ? Math.min(...fs.map(f => f.prazo)) : 3;
+  const seguranca = Math.max(2, Math.ceil(prazo * .6));
+  const cobertura = prazo + diasEntrePedidos + seguranca;
+  const precisa = media * (1 + Math.max(-.2, Math.min(.3, tend / 100))) * cobertura - Math.max(0, p.estSis) - p.emPedido;
+  const caixas = precisa > 0 ? Math.ceil(precisa / p.cx) : 0;
+  return { media, tend, prazo, cobertura, dura: media ? Math.max(0, p.estSis) / media : 99, qtd: caixas * p.cx, caixas, valor: caixas * p.cx * p.custo, confiavel: confiavel(p) };
+}
+
+export function criarCotacao(itens, obs = '') {
+  const fids = [...new Set(itens.flatMap(i => prod(i.pid).forn))];
+  const c = { id: 'C' + String(D.cotacoes.length + 101), t: Date.now(), itens, fornecedores: fids, respostas: {}, status: 'aguardando', obs, escolha: {}, validadeMin: 30 };
+  D.cotacoes.unshift(c);
+  itens.forEach(i => { prod(i.pid).emPedido += 0; });
+  salvar(); avisar('cotacao', c);
+  return c;
+}
+export function responderCotacao(cid, fid, resp) {
+  const c = D.cotacoes.find(x => x.id === cid); if (!c) return;
+  c.respostas[fid] = { ...resp, t: Date.now() };
+  if (Object.keys(c.respostas).length >= c.fornecedores.length) c.status = 'respondida';
+  else c.status = 'parcial';
+  salvar(); avisar('cotacao', c);
+}
+export function simularResposta(cid, fid) {
+  const c = D.cotacoes.find(x => x.id === cid); const f = forn(fid);
+  const r = Math.random;
+  const itens = {};
+  c.itens.forEach(i => {
+    const p = prod(i.pid);
+    if (!p.forn.includes(fid) || r() < .1) return;
+    const base = p.custo * (.9 + r() * .2);
+    itens[i.pid] = { preco: Math.round(base * 100) / 100, validade: p.lotes.length ? Math.round(5 + r() * 40) : Math.round(90 + r() * 400), disp: r() < .9 ? i.qtd : Math.round(i.qtd * .5 / p.cx) * p.cx };
+  });
+  responderCotacao(cid, fid, { itens, prazo: f.prazo + (r() < .3 ? 1 : 0), minimo: f.minimo, pagamento: ['28 dias', '21/28 dias', 'À vista 3% desc.', '14/28/42 dias'][Math.floor(r() * 4)], frete: r() < .7 ? 0 : 45, obs: '' });
+}
+
+/** Escolhe o fornecedor de cada item conforme o plano. */
+export function planoCotacao(c, plano) {
+  const esc = {};
+  const ofertas = (pid) => Object.entries(c.respostas).map(([fid, r]) => ({ fid, ...r.itens[pid], prazo: r.prazo })).filter(o => o.preco && (!o.validade || o.validade >= (prod(pid).lotes.length ? 3 : c.validadeMin)));
+  if (plano === 'unico') {
+    const tot = {};
+    Object.entries(c.respostas).forEach(([fid, r]) => { tot[fid] = c.itens.reduce((a, i) => a + (r.itens[i.pid] ? r.itens[i.pid].preco * i.qtd : 0), 0); tot[fid] = { v: tot[fid], n: c.itens.filter(i => r.itens[i.pid]).length }; });
+    const best = Object.entries(tot).sort((a, b) => b[1].n - a[1].n || a[1].v - b[1].v)[0];
+    c.itens.forEach(i => { const os = ofertas(i.pid); const o = os.find(x => x.fid === best?.[0]) || os.sort((a, b) => a.preco - b.preco)[0]; if (o) esc[i.pid] = o.fid; });
+  } else {
+    c.itens.forEach(i => {
+      const os = ofertas(i.pid);
+      if (!os.length) return;
+      os.sort(plano === 'rapido' ? (a, b) => a.prazo - b.prazo || a.preco - b.preco : (a, b) => a.preco - b.preco || a.prazo - b.prazo);
+      esc[i.pid] = os[0].fid;
+    });
+  }
+  return esc;
+}
+export function totalEscolha(c, esc) {
+  let tot = 0; const por = {};
+  c.itens.forEach(i => { const fid = esc[i.pid]; if (!fid) return; const o = c.respostas[fid]?.itens[i.pid]; if (!o) return; const v = o.preco * i.qtd; tot += v; por[fid] = (por[fid] || 0) + v; });
+  Object.keys(por).forEach(fid => { tot += c.respostas[fid].frete || 0; });
+  return { tot, por };
+}
+export function gerarPedidos(c, esc) {
+  const { por } = totalEscolha(c, esc);
+  const novos = Object.keys(por).map(fid => {
+    const itens = c.itens.filter(i => esc[i.pid] === fid).map(i => ({ pid: i.pid, nome: prod(i.pid).nome, qtd: i.qtd, preco: c.respostas[fid].itens[i.pid].preco }));
+    itens.forEach(i => { prod(i.pid).emPedido += i.qtd; });
+    return { id: 'PC' + (D.pedidos.length + 2041 + Math.floor(Math.random() * 9)), cot: c.id, fid, t: Date.now(), itens, total: por[fid] + (c.respostas[fid].frete || 0), prazo: c.respostas[fid].prazo, pagamento: c.respostas[fid].pagamento, status: 'enviado' };
+  });
+  D.pedidos.unshift(...novos);
+  c.status = 'fechada'; c.escolha = esc;
+  salvar(); avisar('pedido');
+  return novos;
+}
+export function receberPedido(pid) {
+  const pe = D.pedidos.find(p => p.id === pid);
+  pe.itens.forEach(i => { const p = prod(i.pid); p.estSis += i.qtd; p.estReal += i.qtd; p.emPedido = Math.max(0, p.emPedido - i.qtd); p.custo = i.preco; });
+  pe.status = 'recebido'; pe.recebidoEm = Date.now();
+  salvar(); avisar('pedido');
+}
+
+// ── área de venda ──
+export function alertasArea() {
+  const out = [];
+  const agora = Date.now();
+  D.produtos.forEach(p => {
+    const semVenda = (agora - p.ultVenda) / H;
+    if (p.estSis > 0 && p.vd >= 3 && semVenda > 8 && !D.area.feitos.includes('rup-' + p.id))
+      out.push({ id: 'rup-' + p.id, cor: p.cor, tipo: 'ruptura', grav: p.vd >= 10 ? 3 : 2, titulo: 'Gôndola possivelmente vazia', texto: `${p.nome} — sistema mostra ${fmtQ(p.estSis, p.un)}, mas não vende há ${semVenda > 48 ? Math.round(semVenda / 24) + ' dias' : Math.round(semVenda) + ' h'}. Conferir prateleira e depósito.`, pid: p.id, perda: p.vd * p.preco });
+    p.lotes.forEach((l, k) => {
+      const dias = Math.ceil((l.vence - agora) / DIA);
+      if (dias <= 4 && !D.area.feitos.includes(`val-${p.id}-${k}`))
+        out.push({ id: `val-${p.id}-${k}`, cor: p.cor, tipo: 'validade', grav: dias <= 1 ? 3 : 2, titulo: dias <= 0 ? 'Produto vencido na área de venda' : `Vence em ${dias} dia${dias > 1 ? 's' : ''}`, texto: `${p.nome} — ${fmtQ(l.qtd, p.un)} no lote. ${dias <= 0 ? 'Retirar agora.' : 'Sugestão: ponta de gôndola com 20% de desconto.'}`, pid: p.id, perda: l.qtd * p.custo });
+    });
+  });
+  const cam = [
+    { id: 'cam-1', cor: 2, tipo: 'camera', grav: 2, titulo: 'Câmera 3: espaço vazio na prateleira', texto: 'Refrigerantes 2 L, 2ª prateleira — cerca de 40% vazia há 25 min.', cam: 3 },
+    { id: 'cam-2', cor: 0, tipo: 'fila', grav: 2, titulo: 'Fila nos caixas', texto: '6 pessoas no caixa 2 e só 2 caixas abertos. Abrir o caixa 3.', cam: 1 },
+    { id: 'cam-3', cor: 7, tipo: 'camera', grav: 1, titulo: 'Câmera 5: produto fora do lugar', texto: 'Caixa de biscoito deixada no chão do corredor 7.', cam: 5 },
+    { id: 'eti-1', cor: 1, tipo: 'etiqueta', grav: 2, titulo: 'Etiqueta com preço diferente do caixa', texto: 'Café torrado e moído 500 g: etiqueta antiga após reajuste de preço. Trocar etiqueta.', pid: 'p10' },
+  ].filter(a => !D.area.feitos.includes(a.id));
+  return [...cam, ...out].sort((a, b) => b.grav - a.grav);
+}
+export function resolverAlerta(id) { D.area.feitos.push(id); salvar(); avisar('area'); }
+
+export const fmtQ = (q, un) => un === 'KG' ? (Math.round(q * 10) / 10).toLocaleString('pt-BR') + ' kg' : Math.round(q).toLocaleString('pt-BR') + (un === 'DZ' ? ' dz' : ' un');
+
+// ── vagas ──
+export function notaCandidato(c) {
+  const v = D.vagas.find(x => x.id === c.vaga);
+  let n = 50;
+  const exp = (c.exp || '').toLowerCase();
+  if (/supermercado|atacado|reposi|caixa|estoqu/.test(exp)) n += 22;
+  const anos = parseFloat((exp.match(/(\d+)\s*ano/) || [])[1] || 0);
+  n += Math.min(15, anos * 5);
+  if (/sem experi|primeiro emprego/.test(exp)) n -= 8;
+  const disp = (c.disp || '').toLowerCase();
+  const turno = (v?.turno || '').toLowerCase();
+  if (/qualquer/.test(disp)) n += 10;
+  else if ((turno.includes('manhã') && disp.includes('manhã')) || (turno.includes('tarde') && disp.includes('tarde'))) n += 10;
+  if (/sem s[aá]bado/.test(disp)) n -= 12;
+  return Math.max(10, Math.min(98, Math.round(n)));
+}
+export function textoVaga(v, loja = D.loja) {
+  return `🛒 *VAGA ABERTA — ${v.cargo.toUpperCase()}*\n${loja.nome} · ${loja.cidade}\n\n⏰ ${v.turno}\n💰 ${v.salario}\n📍 ${loja.endereco}\n\n✅ ${v.requisitos}\n\nQuer trabalhar com a gente? Candidate-se em 1 minuto pelo link 👇\n${linkVaga(v.id)}\n\n#vagas #emprego #${normalTag(loja.cidade)} #supermercado`;
+}
+const normalTag = (s) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, '').toLowerCase();
+export const base = () => location.href.split('#')[0];
+export const linkVaga = (id) => `${base()}#/vaga/${id}`;
+export const linkCotacao = (cid, fid) => `${base()}#/cotar/${cid}/${fid}`;
+
+export { avisar, DIA, H, MIN };
