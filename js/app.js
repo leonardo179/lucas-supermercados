@@ -9,7 +9,7 @@ const ROTAS = {
   cotacao: { mod: 'cotacao', titulo: 'Cotação', sub: '' },
   precos: { mod: 'precos', titulo: 'Preços', sub: 'Precificação em massa' },
   whatsapp: { mod: 'whatsapp', titulo: 'WhatsApp', sub: 'Autoatendimento' },
-  area: { mod: 'area', titulo: 'Área de venda', sub: 'Gôndolas, validade e câmeras' },
+  area: { mod: 'area', titulo: 'Área de venda', sub: 'Falta na gôndola pelo ritmo do caixa' },
   vagas: { mod: 'vagas', titulo: 'Vagas', sub: 'Divulgar e contratar' },
   integracoes: { mod: 'integracoes', titulo: 'Integrações', sub: 'Gestora, caixa, WhatsApp e redes' },
   ajustes: { mod: 'ajustes', titulo: 'Ajustes', sub: 'Dados da loja' },

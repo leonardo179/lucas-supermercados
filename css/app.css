@@ -431,3 +431,20 @@ a.it:hover,.lista button.it:hover{background:#FAFBFC;text-decoration:none}
 .mini .stp input{width:0;flex:1 1 0;min-width:48px}
 .relogioCx.pisca{animation:pisca .9s}
 @keyframes pisca{0%{box-shadow:0 0 0 0 rgba(226,104,28,.55)}100%{box-shadow:0 0 0 12px rgba(226,104,28,0)}}
+.vendasCt{border:1px solid var(--linha);border-radius:12px;padding:10px 12px;margin-top:8px;font-size:13.5px}
+.vendasCt summary{cursor:pointer;font-weight:600;color:var(--texto)}
+.vendaCt{display:flex;gap:10px;align-items:center;padding:7px 0;border-top:1px solid var(--linha);cursor:pointer}
+.vendaCt input{width:18px;height:18px;accent-color:var(--laranja);flex:none}
+.vendaCt .num{font-weight:700;min-width:40px}
+/* área de venda: falta pelo ritmo */
+.caixaRitmo{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.caixaRitmo>div{flex:1 1 240px}
+.caixaRitmo.lento{background:#FFF7E6;border-color:#F5D9A0}
+.falta{padding:16px 20px;border-top:1px solid var(--linha);display:flex;flex-direction:column;gap:10px}
+.falta:first-child{border-top:0}
+.falta .acoes{gap:8px;padding-left:52px}
+.spark{display:flex;align-items:flex-end;gap:2px;height:34px;margin-top:10px;max-width:320px}
+.spark i{flex:1;background:var(--mar);border-radius:2px 2px 0 0;opacity:.75}
+.spark i.zero{background:#C93A40;opacity:.5}
+.sparkL{display:flex;justify-content:space-between;max-width:320px;font-size:11px}
+@media(max-width:760px){.falta{padding:14px 16px}.falta .acoes{padding-left:0}.caixaRitmo .demoFis{width:100%;justify-content:center}}

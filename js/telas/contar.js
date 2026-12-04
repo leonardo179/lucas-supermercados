@@ -1,9 +1,9 @@
 import { ic, esc, toast, modal, fecharModal, vazio, normal, hora, confirmar } from '../ui.js';
-import { D, CORREDORES, corredor, prod, ouvir, salvar, registrarContagem, iniciarContagem, rascunhoContagem, descartarContagem, totalPartes, contagensHoje, suspeitas, prioridade, fmtQ, fmtSis, fmtCx } from '../dados.js';
+import { D, CORREDORES, corredor, prod, ouvir, salvar, registrarContagem, iniciarContagem, rascunhoContagem, descartarContagem, totalPartes, contagensHoje, vendasDaContagem, marcarLocal, horariosCalmos, FLUXO, suspeitas, prioridade, fmtQ, fmtSis, fmtCx } from '../dados.js';
 
 // Contagem livre: qualquer produto, em qualquer ordem, dividida por local, com relógio.
 const QUEM = 'lucas_quem_conta';
-const LOCAIS_EXTRA = ['Câmara fria', 'Ponta de gôndola', 'Ilha / promoção', 'Outro'];
+const LOCAIS_EXTRA = [['Ponta de gôndola', 'venda'], ['Ilha / promoção', 'venda'], ['Câmara fria', 'deposito'], ['Outro local', 'deposito']];
 const comCaixa = (p) => p.cx > 1 && p.un === 'UN';
 /** Escreve como a pessoa digitou: "20 cx + 50 un" (sem reagrupar as soltas em caixas). */
 const comoDigitou = (p, partes) => {
@@ -105,7 +105,7 @@ export function render(el, params, ctx) {
           <div class="relogioCx ${c.inicio ? 'ligado' : ''}" id="rel">${blocoRelogio(p, c)}</div>
 
           <div class="col" style="gap:10px">${c.partes.map((x, k) => parte(p, x, k)).join('')}</div>
-          ${LOCAIS_EXTRA.some(l => !c.partes.some(x => x.local === l)) ? `<div class="chips">${LOCAIS_EXTRA.filter(l => !c.partes.some(x => x.local === l)).map(l => `<button class="chip" data-add="${l}">+ ${l}</button>`).join('')}</div>` : ''}
+          ${LOCAIS_EXTRA.some(([l]) => !c.partes.some(x => x.local === l)) ? `<div class="chips">${LOCAIS_EXTRA.filter(([l]) => !c.partes.some(x => x.local === l)).map(([l, t]) => `<button class="chip" data-add="${l}" data-tipo="${t}">+ ${l}</button>`).join('')}</div>` : ''}
 
           <div class="somaCx" id="soma">${blocoSoma(p, c)}</div>
 
@@ -121,10 +121,10 @@ export function render(el, params, ctx) {
     const relEl = () => el.querySelector('#rel');
     function ligarRelogio() {
       const ini = relEl().querySelector('#iniciar'); ini && (ini.onclick = () => { iniciarContagem(p.id, quem); atualizarRelogio(); el.querySelector('.parte input')?.focus(); });
-      const z = relEl().querySelector('#zerar'); z && (z.onclick = () => { c.inicio = Date.now(); c.vendidos = 0; salvar(); atualizarRelogio(); atualizarSoma(); toast('Relógio reiniciado agora', 'relogio'); });
+      const z = relEl().querySelector('#zerar'); z && (z.onclick = () => { c.inicio = Date.now(); c.vendidos = 0; c.vendas = []; salvar(); atualizarRelogio(); atualizarSoma(); toast('Relógio reiniciado agora', 'relogio'); });
     }
     function atualizarRelogio() { const r = relEl(); if (!r) return; r.className = 'relogioCx ' + (c.inicio ? 'ligado' : ''); r.innerHTML = blocoRelogio(p, c); ligarRelogio(); el.querySelector('#descartar').hidden = !temAlgo(); }
-    function atualizarSoma() { const s = el.querySelector('#soma'); if (s) s.innerHTML = blocoSoma(p, c); el.querySelector('#descartar').hidden = !temAlgo(); }
+    function atualizarSoma() { const s = el.querySelector('#soma'); if (s) { const ab = !!s.querySelector('details[open]'); s.innerHTML = blocoSoma(p, c); ab && s.querySelector('details')?.setAttribute('open', ''); } el.querySelector('#descartar').hidden = !temAlgo(); }
     function garantirRelogio() { if (!c.inicio) { iniciarContagem(p.id, quem); toast('Relógio ligado', 'relogio'); atualizarRelogio(); } }
     function finalizar() {
       if (!c.partes.some(x => x.cx !== null || x.un !== null)) { toast('Digite o que contou em pelo menos um local', 'alerta'); el.querySelector('.parte input')?.focus(); return; }
@@ -142,11 +142,17 @@ export function render(el, params, ctx) {
       garantirRelogio();
       const r = p.estReal, area = p.un === 'KG' ? Math.round(r * .35 * 10) / 10 : Math.round(r * .35);
       const dividir = (q) => comCaixa(p) ? { cx: Math.floor(q / p.cx), un: Math.round(q % p.cx) } : { cx: null, un: Math.round(q * 1000) / 1000 };
-      Object.assign(c.partes[0], dividir(area)); Object.assign(c.partes[1], dividir(r - area));
+      Object.assign(c.partes[0], dividir(area)); Object.assign(c.partes[1], dividir(r - area)); marcarLocal(c.partes[0]);
       p.contando = c; salvar(); painel();
     };
-    el.querySelectorAll('[data-add]').forEach(b => b.onclick = () => { c.partes.push({ local: b.dataset.add, cx: null, un: null }); p.contando = c; salvar(); painel(); el.querySelector(`.parte[data-k="${c.partes.length - 1}"] input`)?.focus(); });
+    el.querySelectorAll('[data-add]').forEach(b => b.onclick = () => { c.partes.push({ local: b.dataset.add, tipo: b.dataset.tipo, cx: null, un: null }); p.contando = c; salvar(); painel(); el.querySelector(`.parte[data-k="${c.partes.length - 1}"] input`)?.focus(); });
     ligarRelogio();
+    el.querySelector('#soma').addEventListener('change', (e) => {
+      const cb = e.target.closest('[data-v]'); if (!cb) return;
+      const v = c.vendas[+cb.dataset.v]; const auto = vendasDaContagem(p, c).lista[+cb.dataset.v].auto;
+      v.m = cb.checked === auto ? undefined : cb.checked; salvar(); atualizarSoma();
+      el.querySelector('#soma details')?.setAttribute('open', '');
+    });
     el.querySelectorAll('.parte').forEach(pt => {
       const k = +pt.dataset.k;
       pt.querySelectorAll('input').forEach(inp => {
@@ -154,6 +160,7 @@ export function render(el, params, ctx) {
           garantirRelogio();
           const v = parseFloat(String(inp.value).replace(',', '.'));
           c.partes[k][inp.dataset.f] = isNaN(v) ? null : Math.max(0, v);
+          if (c.partes[k].tipo !== 'deposito') marcarLocal(c.partes[k]);
           p.contando = c; salvar(); atualizarSoma();
         };
         inp.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); const todos = [...el.querySelectorAll('.parte input')]; const i = todos.indexOf(inp); todos[i + 1] ? todos[i + 1].focus() : finalizar(); } };
@@ -185,7 +192,7 @@ export function render(el, params, ctx) {
   const sai = ouvir((tipo, v) => {
     if (tipo === 'venda' && aberto && v.pid === aberto) {
       const p = prod(aberto); if (!p.contando?.inicio) return;
-      const s = el.querySelector('#soma'); if (s) s.innerHTML = blocoSoma(p, p.contando);
+      const s = el.querySelector('#soma'); if (s) { const aberto = !!s.querySelector('details[open]'); s.innerHTML = blocoSoma(p, p.contando); aberto && s.querySelector('details')?.setAttribute('open', ''); }
       const r = el.querySelector('#vendRel'); if (r) r.textContent = vendidosTxt(p.contando, p);
       const rel = el.querySelector('#rel'); if (rel) { rel.classList.remove('pisca'); void rel.offsetWidth; rel.classList.add('pisca'); }
     }
@@ -193,10 +200,10 @@ export function render(el, params, ctx) {
   return () => { clearInterval(tique); sai(); };
 }
 
-const vendidosTxt = (c, p) => { const v = c?.vendidos || 0; return v ? `${fmtQ(v, p.un)} passou no caixa desde o início · será descontado` : 'nada deste produto passou no caixa desde o início'; };
+const vendidosTxt = (c, p) => { const n = (c?.vendas || []).length; return n ? `${n} venda${n > 1 ? 's' : ''} deste produto desde o início · não reponha a gôndola até finalizar` : 'nenhuma venda deste produto ainda · não reponha a gôndola até finalizar'; };
 
 function blocoRelogio(p, c) {
-  if (!c?.inicio) return `<div class="fila" style="flex-wrap:nowrap"><span class="bola z">${ic('relogio')}</span><div style="flex:1;min-width:0"><b>Relógio da contagem</b><div class="dica" style="font-size:12.5px">Liga sozinho quando você digitar. O que vender enquanto você conta é descontado.</div></div><button class="btn p pri" id="iniciar">Começar</button></div>`;
+  if (!c?.inicio) return `<div class="fila" style="flex-wrap:nowrap"><span class="bola z">${ic('relogio')}</span><div style="flex:1;min-width:0"><b>Relógio da contagem</b><div class="dica" style="font-size:12.5px">Liga sozinho quando você digitar. Anota cada venda para descontar só o que saiu da gôndola já contada.${(FLUXO[new Date().getHours()] || 0) >= 60 ? ` <b>Movimento alto agora</b>; mais calmo hoje às ${horariosCalmos().map(h => h + 'h').join(', ')}.` : ''}</div></div><button class="btn p pri" id="iniciar">Começar</button></div>`;
   return `<div class="fila" style="flex-wrap:nowrap"><span class="bola l">${ic('relogio')}</span><div style="flex:1;min-width:0"><b><span id="tempo" class="num">${relogio(Date.now() - c.inicio)}</span> <span class="dica" style="font-weight:500">· desde ${hora(c.inicio)}</span></b>
     <div class="dica" style="font-size:12.5px" id="vendRel">${vendidosTxt(c, p)}</div></div><button class="btn p liso" id="zerar" title="Reiniciar o relógio agora" aria-label="Reiniciar o relógio">${ic('girar')}</button></div>`;
 }
@@ -208,20 +215,25 @@ function parte(p, x, k) {
     <input data-f="${f}" type="number" inputmode="decimal" min="0" step="${pas}" placeholder="0" value="${x[f] ?? ''}" aria-label="${rot}, ${esc(x.local)}">
     <button type="button" data-d="${pas}" data-f="${f}" aria-label="Mais">+</button></div></div>`;
   return `<div class="parte" data-k="${k}">
-    <div class="fila" style="justify-content:space-between;flex-wrap:nowrap"><b>${esc(x.local)}</b>${k > 1 ? `<button class="btn liso p" data-rm="${k}" aria-label="Remover local">${ic('x')}</button>` : `<span class="dica" style="font-size:12.5px">${k === 0 ? 'gôndola, ilha, balcão' : 'estoque, câmara'}</span>`}</div>
+    <div class="fila" style="justify-content:space-between;flex-wrap:nowrap"><b>${esc(x.local)}</b>${k > 1 ? `<span class="fila" style="gap:6px;flex-wrap:nowrap"><span class="dica" style="font-size:12.5px">${x.tipo === 'deposito' ? 'conta como depósito' : 'conta como área de venda'}</span><button class="btn liso p" data-rm="${k}" aria-label="Remover local">${ic('x')}</button></span>` : `<span class="dica" style="font-size:12.5px">${k === 0 ? 'gôndola, ilha, balcão' : 'estoque, câmara'}</span>`}</div>
     <div class="campos">${cx ? campo('cx', 'Caixas', 1) : ''}${campo('un', p.un === 'KG' ? 'Quilos' : p.un === 'DZ' ? 'Dúzias' : cx ? 'Unidades soltas' : 'Unidades', passo)}</div>
   </div>`;
 }
 
 function blocoSoma(p, c) {
   const tot = totalPartes(p, c.partes);
-  const vend = c.inicio ? c.vendidos || 0 : 0;
-  const fin = Math.round((tot - vend) * 1000) / 1000;
-  const linhas = c.partes.filter(x => +x.cx || +x.un).map(x => `<div class="convL"><span>${esc(x.local)}</span><span>${comoDigitou(p, [x])}</span></div>`).join('');
+  const vd = vendasDaContagem(p, c);
+  const fin = Math.round((tot - vd.desc) * 1000) / 1000;
+  const linhas = c.partes.filter(x => +x.cx || +x.un).map(x => `<div class="convL"><span>${esc(x.local)}${x.tipo !== 'deposito' && x.t ? ` <span class="dica">· contada ${hora(x.t)}</span>` : ''}</span><span>${comoDigitou(p, [x])}</span></div>`).join('');
+  const min = Math.round(vd.lim / 6e4);
   return `${linhas}
     <div class="convL tot"><span>Total contado</span><span><b>${comoDigitou(p, c.partes)}</b>${comCaixa(p) && tot >= p.cx ? ` <span class="dica">= ${fmtQ(tot, p.un)}</span>` : ''}</span></div>
-    ${vend ? `<div class="convL menos"><span>${ic('carrinho')}Vendido durante a contagem</span><b>− ${fmtQ(vend, p.un)}</b></div>` : ''}
-    <div class="convL sis"><span>${ic('plug')}Fica no sistema</span><b>${fmtSis(p, fin)}</b></div>`;
+    ${vd.desc ? `<div class="convL menos"><span>${ic('carrinho')}Saiu da gôndola já contada</span><b>− ${fmtQ(vd.desc, p.un)}</b></div>` : ''}
+    <div class="convL sis"><span>${ic('plug')}Fica no sistema</span><b>${fmtSis(p, fin)}</b></div>
+    ${vd.lista.length ? `<details class="vendasCt"><summary>${vd.lista.length} venda${vd.lista.length > 1 ? 's' : ''} durante a contagem${vd.nao ? ` · <b>${fmtQ(vd.nao, p.un)} não descontado${vd.nao > 1 ? 's' : ''}</b>` : ''}</summary>
+      <p class="dica" style="font-size:12.5px;margin:6px 0 8px">Cliente só pega da área de venda. Desconta o que passou no caixa mais de <b>${min} min</b> depois de você contar a gôndola. Antes disso, o produto provavelmente já estava no carrinho e não entrou na sua contagem. Se souber que foi diferente, troque.</p>
+      ${vd.lista.map(v => `<label class="vendaCt"><input type="checkbox" data-v="${v.i}" ${v.desc ? 'checked' : ''}><span class="num">${hora(v.t)}</span><span><b>${fmtQ(v.qtd, p.un)}</b> · ${v.m !== undefined ? 'você trocou' : esc(v.motivo)}</span></label>`).join('')}
+    </details>` : ''}`;
 }
 
 /** Lê código de barras pela câmera (BarcodeDetector no Chrome/Android); senão, digita. */

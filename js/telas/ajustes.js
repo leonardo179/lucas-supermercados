@@ -17,6 +17,9 @@ export function render(el) {
             <label class="campo">WhatsApp da loja<input type="tel" data-k="fone" value="${esc(l.fone)}"></label>
             <label class="campo">Horário de funcionamento<input type="text" data-k="horario" value="${esc(l.horario)}"></label>
           </div>
+          <label class="campo">Tempo médio de compra, em minutos <small>(de pegar o produto na gôndola a passar no caixa)</small>
+            <input type="number" min="1" max="90" data-k="compraMin" data-n="1" value="${l.compraMin ?? 10}" style="max-width:140px"></label>
+          <p class="dica" style="font-size:12.5px;margin-top:-6px">Usado na contagem com a loja aberta: venda que passa no caixa antes desse tempo depois de contar a gôndola provavelmente já estava no carrinho, então não é descontada.</p>
           <button class="btn pri" style="align-self:flex-start">${ic('ok')}Salvar</button>
         </form>
       </div>
@@ -32,6 +35,6 @@ export function render(el) {
         </div>
       </div>
     </div>`;
-  el.querySelector('#f').onsubmit = (e) => { e.preventDefault(); el.querySelectorAll('[data-k]').forEach(i => l[i.dataset.k] = i.value.trim()); salvar(); avisar('loja'); toast('Salvo'); };
+  el.querySelector('#f').onsubmit = (e) => { e.preventDefault(); el.querySelectorAll('[data-k]').forEach(i => l[i.dataset.k] = i.dataset.n ? Math.max(1, Math.min(90, +i.value || 10)) : i.value.trim()); salvar(); avisar('loja'); toast('Salvo'); };
   el.querySelector('#rest').onclick = async () => { if (await confirmar('Restaurar demonstração', 'Apaga contagens, cotações, pedidos e alterações feitas aqui e recria os dados de exemplo.', 'Restaurar')) { restaurar(); toast('Demonstração restaurada'); location.hash = '#/'; location.reload(); } };
 }

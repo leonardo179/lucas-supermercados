@@ -100,23 +100,47 @@ function criar() {
   });
   // Hortifruti contado ontem: começa com uma pequena parte confiável.
   produtos.filter(p => p.cor === 6).forEach(p => { p.estSis = p.estReal; p.contadoEm = agora - 20 * H; });
+  // Ofertas da semana. O refrigerante cola vendia 1 por minuto e a gôndola esvaziou há ~20 min
+  // (tem no depósito, ninguém repôs): é o caso que a Área de venda precisa pegar.
+  ['Refrigerante cola 2 L', 'Cerveja pilsen lata', 'Detergente líquido'].forEach((n, k) => {
+    const p = produtos.find(x => x.nome.startsWith(n)); p.oferta = true;
+    if (k === 0) { p.gondolaVazia = agora - 21 * MIN; p.estReal = Math.max(p.estReal, 96); p.estSis = Math.max(p.estSis, 90); }
+    else p.estReal = Math.max(p.estReal, 200);
+  });
 
   const hoje = new Date(); const hAgora = hoje.getHours();
   const vendasHora = FLUXO.map((f, h) => h < hAgora ? Math.round(f * (38 + r() * 14)) : 0);
 
   return {
-    v: 1, criadoEm: agora,
-    loja: { nome: 'Lucas Supermercados', cidade: 'Presidente Prudente', fone: '5518999990000', endereco: 'Av. Brasil, 1500 · Centro', horario: 'Seg a sáb 7h às 21h · Dom 7h às 13h', entrega: 6.9, entregaMin: 60 },
+    v: 2, criadoEm: agora,
+    loja: { nome: 'Lucas Supermercados', cidade: 'Presidente Prudente', fone: '5518999990000', endereco: 'Av. Brasil, 1500 · Centro', horario: 'Seg a sáb 7h às 21h · Dom 7h às 13h', entrega: 6.9, entregaMin: 60, compraMin: 10 },
     produtos, fornecedores: FORNECEDORES_BASE.map(f => ({ ...f })),
     contagens: [], ajustes: [], cotacoes: [], pedidos: [],
     precos: { margens: { ...MARGEM }, regra: '90', limite: 12, historico: [] },
     zap: { ligado: true, boasVindas: 'Olá! 👋 Aqui é o atendimento do *Lucas Supermercados*. Como posso ajudar?', pedidos: seedPedidosZap(produtos, agora), conversasHoje: 37 },
-    area: { feitos: [] },
+    area: { feitos: [], ok: {} },
+    ritmo: seedRitmo(produtos, agora), simFila: false,
     vagas: seedVagas(agora), candidatos: seedCandidatos(agora),
     integ: { gestora: { ligado: false, url: '', token: '' }, pdv: { ligado: true, modo: 'demo' }, whatsapp: { ligado: false, numero: '', token: '' }, meta: { ligado: false }, cameras: { ligado: true, qtd: 6 }, email: { ligado: false, remetente: '' } },
     vendasHora, feed: [], vendasDia: vendasHora.reduce((a, b) => a + b, 0) * 1, cupons: Math.round(vendasHora.reduce((a, b) => a + b, 0) / 38),
     sim: true,
   };
+}
+
+/** Peso de cada produto no caixa: oferta vende muito mais. */
+const pesoVenda = (p, tot) => p.oferta ? tot * .07 : p.vd;
+/** Últimas 2h30 de vendas da loja (uma batida por item que passou no caixa). */
+function seedRitmo(produtos, agora) {
+  const r = sorteio(77), tot = produtos.reduce((a, p) => a + p.vd, 0), out = [];
+  for (let t = agora - 150 * MIN; t < agora; t += 2500 + r() * 3000) {
+    const vivos = produtos.filter(p => p.estReal > 0 && !(p.gondolaVazia && t >= p.gondolaVazia));
+    const soma = vivos.reduce((a, p) => a + pesoVenda(p, tot), 0);
+    let x = r() * soma, esc = vivos[0];
+    for (const q of vivos) { x -= pesoVenda(q, tot); if (x <= 0) { esc = q; break; } }
+    out.push({ t: Math.round(t), p: esc.id });
+    esc.ultVenda = Math.max(esc.ultVenda, Math.round(t));
+  }
+  return out;
 }
 
 function seedPedidosZap(produtos, agora) {
@@ -156,7 +180,7 @@ function unidadeSistema(nome, cor, un, cx) {
   return cor === 2 && /lata|água mineral|refrigerante/i.test(nome) ? 'CX' : 'UN';
 }
 function carregar() {
-  try { const s = JSON.parse(localStorage.getItem(CHAVE)); if (s && s.v === 1) { s.produtos.forEach(p => { if (!p.unSis) p.unSis = unidadeSistema(p.nome, p.cor, p.un, p.cx); }); return s; } } catch {}
+  try { const s = JSON.parse(localStorage.getItem(CHAVE)); if (s && s.v === 2) { s.produtos.forEach(p => { if (!p.unSis) p.unSis = unidadeSistema(p.nome, p.cor, p.un, p.cx); }); return s; } } catch {}
   const s = criar(); localStorage.setItem(CHAVE, JSON.stringify(s)); return s;
 }
 let pendente = null;
@@ -178,20 +202,24 @@ export function ligarSimulacao() {
   if (relogio) return;
   relogio = setInterval(() => {
     if (!D.sim || document.hidden) return;
+    if (D.simFila && Math.random() < .85) return; // fila: o caixa quase não registra
     const h = new Date().getHours();
     const fluxo = FLUXO[h] || 20;
     if (Math.random() > .35 + fluxo / 160) return;
     const lista = D.produtos;
     const tot = lista.reduce((a, p) => a + p.vd, 0);
-    let x = Math.random() * tot, p = lista[0];
-    for (const q of lista) { x -= q.vd; if (x <= 0) { p = q; break; } }
-    if (p.estReal <= 0) return; // prateleira vazia: não vende (é assim que a ruptura aparece)
+    const soma = lista.reduce((a, p) => a + pesoVenda(p, tot), 0);
+    let x = Math.random() * soma, p = lista[0];
+    for (const q of lista) { x -= pesoVenda(q, tot); if (x <= 0) { p = q; break; } }
+    if (p.estReal <= 0 || p.gondolaVazia) return; // prateleira vazia: não vende (é assim que a falta aparece)
     const q = p.un === 'KG' ? Math.round((.4 + Math.random() * 1.6) * 1000) / 1000 : (p.vd > 20 && Math.random() < .3 ? 2 + Math.floor(Math.random() * 4) : 1);
     const qtd = Math.min(q, p.estReal);
     p.estReal = Math.round((p.estReal - qtd) * 1000) / 1000;
     p.estSis = Math.round((p.estSis - qtd) * 1000) / 1000;
     p.ultVenda = Date.now();
-    if (p.contando && p.contando.inicio) p.contando.vendidos = Math.round((p.contando.vendidos + qtd) * 1000) / 1000;
+    if (p.contando && p.contando.inicio) { (p.contando.vendas ||= []).push({ t: Date.now(), qtd }); p.contando.vendidos = Math.round((p.contando.vendidos + qtd) * 1000) / 1000; }
+    D.ritmo.push({ t: Date.now(), p: p.id });
+    const corte = Date.now() - 4 * H; while (D.ritmo.length && D.ritmo[0].t < corte) D.ritmo.shift();
     const v = { t: Date.now(), pid: p.id, nome: p.nome, qtd, un: p.un, valor: qtd * p.preco, caixa: 1 + Math.floor(Math.random() * 4) };
     D.feed.unshift(v); D.feed.length = Math.min(D.feed.length, 40);
     D.vendasHora[h] = (D.vendasHora[h] || 0) + v.valor;
@@ -206,37 +234,69 @@ export const confiavel = (p) => !!p.contadoEm && Date.now() - p.contadoEm < 30 *
 
 /** Liga o relógio da contagem de um produto. A partir daqui, tudo o que esse produto
  *  vender no caixa é anotado em `p.contando.vendidos` para ser descontado no fim. */
+const novasPartes = () => [{ local: 'Área de venda', tipo: 'venda', cx: null, un: null }, { local: 'Depósito', tipo: 'deposito', cx: null, un: null }];
 export function iniciarContagem(pid, quem = 'Equipe') {
   const p = prod(pid);
-  if (!p.contando) p.contando = { inicio: Date.now(), vendidos: 0, quem, partes: [{ local: 'Área de venda', cx: null, un: null }, { local: 'Depósito', cx: null, un: null }] };
-  else if (!p.contando.inicio) { p.contando.inicio = Date.now(); p.contando.vendidos = 0; }
+  if (!p.contando) p.contando = { inicio: Date.now(), vendidos: 0, vendas: [], quem, partes: novasPartes() };
+  else if (!p.contando.inicio) { p.contando.inicio = Date.now(); p.contando.vendidos = 0; p.contando.vendas = []; }
   salvar(); avisar('contando', p);
   return p.contando;
 }
 /** Contagem aberta mas sem relógio (a pessoa só abriu o produto). */
 export function rascunhoContagem(pid, quem = 'Equipe') {
   const p = prod(pid);
-  if (!p.contando) p.contando = { inicio: null, vendidos: 0, quem, partes: [{ local: 'Área de venda', cx: null, un: null }, { local: 'Depósito', cx: null, un: null }] };
+  if (!p.contando) p.contando = { inicio: null, vendidos: 0, vendas: [], quem, partes: novasPartes() };
+  p.contando.vendas ||= [];
+  p.contando.partes.forEach(x => { x.tipo ||= /dep[oó]sito|c[aâ]mara|outro local/i.test(x.local) ? 'deposito' : 'venda'; });
   return p.contando;
 }
 export function descartarContagem(pid) { const p = prod(pid); p.contando = null; salvar(); avisar('contando', p); }
 export const totalPartes = (p, partes) => partes.reduce((a, x) => a + (+x.cx || 0) * (p.cx > 1 ? p.cx : 1) + (+x.un || 0), 0);
 export const contagensHoje = () => { const d0 = new Date(); d0.setHours(0, 0, 0, 0); return D.contagens.filter(c => c.t >= d0.getTime()); };
 
-/** Fecha a contagem: o contado (soma dos locais) menos o que passou no caixa desde que o relógio
- *  ligou vira o novo estoque do sistema. Daí em diante sistema e prateleira batem. */
+/** Anota quando cada local foi contado. Edições seguidas (até 2 min uma da outra) contam como
+ *  a mesma contagem; corrigir um número muito depois não muda o horário. */
+export function marcarLocal(parte) { const t = Date.now(); if (!parte.t || t - (parte.ult || 0) < 2 * MIN) parte.t = t; parte.ult = t; }
+
+/** Decide, venda por venda, o que sai da contagem.
+ *  Cliente só pega da área de venda. Então o que importa é QUANDO a gôndola foi contada (tg):
+ *   • pagou antes de tg ............. pegou antes de contar → não estava na gôndola → não desconta
+ *   • pagou até X min depois de tg ... provavelmente já estava no carrinho quando contou → não desconta
+ *   • pagou depois disso ............. pegou da gôndola já contada → desconta
+ *  X = tempo médio entre pegar o produto e passar no caixa (Ajustes). A pessoa pode trocar qualquer uma. */
+export function vendasDaContagem(p, c = p.contando) {
+  if (!c) return { lista: [], desc: 0, nao: 0, tg: 0, lim: 0 };
+  const lim = (D.loja.compraMin ?? 10) * MIN;
+  const tg = Math.max(0, ...c.partes.filter(x => x.tipo !== 'deposito' && (x.cx !== null || x.un !== null) && x.t).map(x => x.t));
+  const lista = (c.vendas || []).map((v, i) => {
+    let auto, motivo;
+    if (!tg) { auto = false; motivo = 'a gôndola ainda não foi contada'; }
+    else if (v.t < tg) { auto = false; motivo = 'pagou antes de você contar a gôndola'; }
+    else if (v.t < tg + lim) { auto = false; motivo = 'provavelmente já estava no carrinho'; }
+    else { auto = true; motivo = 'pegou depois que você contou a gôndola'; }
+    return { ...v, i, auto, motivo, desc: v.m ?? auto };
+  });
+  const r3 = (x) => Math.round(x * 1000) / 1000;
+  return { lista, tg, lim, desc: r3(lista.filter(v => v.desc).reduce((a, v) => a + v.qtd, 0)), nao: r3(lista.filter(v => !v.desc).reduce((a, v) => a + v.qtd, 0)) };
+}
+
+/** Fecha a contagem: o contado (soma dos locais) menos as vendas que saíram da gôndola já contada
+ *  vira o novo estoque do sistema. Daí em diante sistema e prateleira batem. */
 export function registrarContagem(pid, contado, quem = 'Equipe', extra = {}) {
   const p = prod(pid), t = Date.now();
-  const c = p.contando || {};
-  const vendidos = extra.vendidos ?? (c.inicio ? c.vendidos || 0 : 0);
+  const c = p.contando || { partes: [], vendas: [] };
+  const vd = vendasDaContagem(p, c);
+  const vendidos = extra.descontado ?? extra.vendidos ?? vd.desc;
   const inicio = extra.inicio ?? c.inicio ?? t;
-  const sisInicio = p.estSis + vendidos;              // como o sistema estava quando o relógio ligou
   const final = Math.round((contado - vendidos) * 1000) / 1000;
-  const diff = Math.round((contado - sisInicio) * 1000) / 1000;
-  const grande = Math.abs(diff) > tolerancia(contado);
-  const reg = { pid, nome: p.nome, t, inicio, partes: (extra.partes || c.partes || []).filter(x => +x.cx || +x.un).map(x => ({ ...x })), contado, vendidos, final, sis: sisInicio, diff, grande, quem };
+  const antes = p.estSis;
+  const diff = Math.round((final - antes) * 1000) / 1000;
+  const grande = Math.abs(diff) > tolerancia(final);
+  const reg = { pid, nome: p.nome, t, inicio, partes: (extra.partes || c.partes || []).filter(x => +x.cx || +x.un).map(x => ({ ...x })), contado, vendidos, naoDesc: extra.partes ? 0 : vd.nao,
+    vendas: vd.lista.map(v => ({ t: v.t, qtd: v.qtd, desc: v.desc })), final, sis: antes, diff, grande, quem };
+  if (extra.descontado !== undefined || extra.vendidos !== undefined) { reg.naoDesc = 0; reg.vendas = []; }
   D.contagens.unshift(reg);
-  if (Math.abs(diff) > .0001) D.ajustes.unshift({ pid: p.id, nome: p.nome, t, antes: sisInicio, depois: contado, diff, valor: diff * p.custo, quem,
+  if (Math.abs(diff) > .0001) D.ajustes.unshift({ pid: p.id, nome: p.nome, t, antes, depois: final, diff, valor: diff * p.custo, quem,
     motivo: grande ? 'Diferença grande — vale conferir' : 'Diferença pequena', vendidos, enviado: !!D.integ.gestora.ligado });
   p.estSis = final; p.contadoEm = t; p.pend = null; p.contando = null;
   p.estReal = Math.max(0, final); // na demonstração, a loja "passa a ter" o que foi contado
@@ -372,29 +432,78 @@ export function receberPedido(pid) {
   salvar(); avisar('pedido');
 }
 
-// ── área de venda ──
-export function alertasArea() {
-  const out = [];
-  const agora = Date.now();
-  D.produtos.forEach(p => {
-    const semVenda = (agora - p.ultVenda) / H;
-    if (p.estSis > 0 && p.vd >= 3 && semVenda > 8 && !D.area.feitos.includes('rup-' + p.id))
-      out.push({ id: 'rup-' + p.id, cor: p.cor, tipo: 'ruptura', grav: p.vd >= 10 ? 3 : 2, titulo: 'Gôndola possivelmente vazia', texto: `${p.nome} — sistema mostra ${fmtQ(p.estSis, p.un)}, mas não vende há ${semVenda > 48 ? Math.round(semVenda / 24) + ' dias' : Math.round(semVenda) + ' h'}. Conferir prateleira e depósito.`, pid: p.id, perda: p.vd * p.preco });
-    p.lotes.forEach((l, k) => {
-      const dias = Math.ceil((l.vence - agora) / DIA);
-      if (dias <= 4 && !D.area.feitos.includes(`val-${p.id}-${k}`))
-        out.push({ id: `val-${p.id}-${k}`, cor: p.cor, tipo: 'validade', grav: dias <= 1 ? 3 : 2, titulo: dias <= 0 ? 'Produto vencido na área de venda' : `Vence em ${dias} dia${dias > 1 ? 's' : ''}`, texto: `${p.nome} — ${fmtQ(l.qtd, p.un)} no lote. ${dias <= 0 ? 'Retirar agora.' : 'Sugestão: ponta de gôndola com 20% de desconto.'}`, pid: p.id, perda: l.qtd * p.custo });
-    });
-  });
-  const cam = [
-    { id: 'cam-1', cor: 2, tipo: 'camera', grav: 2, titulo: 'Câmera 3: espaço vazio na prateleira', texto: 'Refrigerantes 2 L, 2ª prateleira — cerca de 40% vazia há 25 min.', cam: 3 },
-    { id: 'cam-2', cor: 0, tipo: 'fila', grav: 2, titulo: 'Fila nos caixas', texto: '6 pessoas no caixa 2 e só 2 caixas abertos. Abrir o caixa 3.', cam: 1 },
-    { id: 'cam-3', cor: 7, tipo: 'camera', grav: 1, titulo: 'Câmera 5: produto fora do lugar', texto: 'Caixa de biscoito deixada no chão do corredor 7.', cam: 5 },
-    { id: 'eti-1', cor: 1, tipo: 'etiqueta', grav: 2, titulo: 'Etiqueta com preço diferente do caixa', texto: 'Café torrado e moído 500 g: etiqueta antiga após reajuste de preço. Trocar etiqueta.', pid: 'p10' },
-  ].filter(a => !D.area.feitos.includes(a.id));
-  return [...cam, ...out].sort((a, b) => b.grav - a.grav);
+// ── área de venda: falta na gôndola pelo ritmo do caixa ──
+/** Ritmo do caixa inteiro: itens por minuto nos últimos 10 min x na hora anterior. */
+export function ritmoLoja(agora = Date.now()) {
+  const r = D.ritmo || [];
+  const agoraM = r.filter(x => x.t > agora - 10 * MIN).length / 10;
+  const ini = r.length ? r[0].t : agora;
+  const refMin = Math.max(1, Math.min(60, (agora - 10 * MIN - ini) / MIN));
+  const normal = r.filter(x => x.t > agora - 10 * MIN - refMin * MIN && x.t <= agora - 10 * MIN).length / refMin;
+  return { agora: agoraM, normal, queda: normal ? Math.max(0, 1 - agoraM / normal) : 0 };
 }
-export function resolverAlerta(id) { D.area.feitos.push(id); salvar(); avisar('area'); }
+/** Últimos 90 min de um produto em blocos de 5 min (para o mini gráfico). */
+export function ritmoProduto(pid, agora = Date.now()) {
+  const b = Array(18).fill(0);
+  (D.ritmo || []).forEach(x => { if (x.p !== pid) return; const k = 17 - Math.floor((agora - x.t) / (5 * MIN)); if (k >= 0 && k < 18) b[k]++; });
+  return b;
+}
+const tempoTxt = (ms) => { const m = Math.round(ms / MIN); return m < 60 ? m + ' min' : m < 48 * 60 ? (Math.round(m / 6) / 10).toLocaleString('pt-BR') + ' h' : Math.round(m / 1440) + ' dias'; };
+
+/** Produto que vinha vendendo e parou.
+ *  A conta NÃO é "quantos minutos sem vender": é "quantos itens a loja passou no caixa desde a
+ *  última venda dele". Se tem fila ou o caixa travou, a loja toda vende menos e o esperado cai
+ *  junto, então fila não vira alerta de falta. Só alerta quando a chance de ser acaso é < 1%. */
+export function faltasGondola(agora = Date.now()) {
+  const r = D.ritmo || []; if (!r.length) return [];
+  const ini = r[0].t, totVd = D.produtos.reduce((a, p) => a + p.vd, 0);
+  const out = [];
+  D.produtos.forEach(p => {
+    const desde = Math.max(p.ultVenda || 0, D.area.ok?.[p.id] || 0);
+    const parado = agora - desde;
+    if (parado < 8 * MIN) return;
+    let esperado, ritmo;
+    if (desde - 20 * MIN >= ini) {
+      const refIni = Math.max(ini, desde - 60 * MIN);
+      const lojaRef = r.filter(x => x.t > refIni && x.t <= desde).length;
+      // tira a última venda: a janela termina nela, contá-la inflaria o ritmo
+      const prodRef = r.filter(x => x.t > refIni && x.t <= desde && x.p === p.id).length - 1;
+      const lojaDepois = r.filter(x => x.t > desde).length;
+      const fatia = prodRef >= 5 && lojaRef ? prodRef / lojaRef : (p.oferta ? .07 : p.vd / totVd);
+      esperado = fatia * lojaDepois;
+      const min = (desde - refIni) / MIN;
+      ritmo = prodRef >= 5 ? (min / prodRef <= 1.5 ? `1 por minuto` : `1 a cada ${Math.round(min / prodRef)} min`) : `${p.vd} por dia`;
+    } else {
+      // parado há mais tempo que o histórico do caixa: usa a média do dia e as horas de loja aberta
+      const horasAbertas = Math.min(parado / H, 999) * 14 / 24;
+      esperado = p.vd * horasAbertas / 14;
+      ritmo = `${p.vd} por dia`;
+    }
+    if (esperado < 6) return; // < 0,3% de chance de ser acaso (são dezenas de produtos olhados o tempo todo)
+    const temSis = p.estSis > 0;
+    out.push({ id: 'falta-' + p.id, pid: p.id, cor: p.cor, tipo: 'falta', grav: esperado >= 10 ? 3 : 2, oferta: !!p.oferta,
+      esperado, chance: Math.exp(-esperado), parado, ritmo, temSis,
+      titulo: temSis ? 'Provável falta na gôndola' : 'Acabou também no sistema',
+      texto: `${p.nome}: vendia ${ritmo}${p.oferta ? ' (em oferta)' : ''} e não vende há ${tempoTxt(parado)}. ${temSis ? `Sistema mostra ${fmtSis(p, p.estSis)}: deve estar no depósito.` : 'Sistema também está zerado: precisa comprar.'}`,
+      perda: Math.round(esperado) * p.preco });
+  });
+  return out.sort((a, b) => (b.oferta - a.oferta) || b.esperado * (b.perda || 1) - a.esperado * (a.perda || 1));
+}
+/** Alertas da área de venda (usado no menu e no Painel). */
+export function alertasArea() {
+  const f = faltasGondola();
+  const rl = ritmoLoja();
+  const fila = rl.normal >= 3 && rl.queda >= .5 ? [{ id: 'fila', tipo: 'fila', grav: 2, cor: 0, titulo: 'Caixa vendendo bem abaixo do normal',
+    texto: `${Math.round(rl.queda * 100)}% menos itens por minuto nos últimos 10 min. Pode ser fila ou caixa parado. Os alertas de falta já levam isso em conta.` }] : [];
+  return [...fila, ...f];
+}
+/** "Já repus" / "não é falta": o relógio do produto recomeça agora. */
+export function resolverAlerta(id) {
+  const pid = id.replace('falta-', ''); const p = prod(pid);
+  (D.area.ok ||= {})[pid] = Date.now();
+  if (p) p.gondolaVazia = false;
+  salvar(); avisar('area');
+}
 
 /** Quantidade (sempre guardada na menor unidade) escrita como está no sistema de gestão. */
 export const fmtSis = (p, q) => {
