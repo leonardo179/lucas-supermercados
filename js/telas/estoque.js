@@ -1,8 +1,9 @@
 import { ic, esc, rs, n, quando, barra, vazio, baixarArquivo, normal } from '../ui.js';
-import { D, CORREDORES, ouvir, prioridade, suspeitas, confiavel, resumoEstoque, horariosCalmos, FLUXO, fmtQ, fmtSis, prod } from '../dados.js';
+import { D, CORREDORES, ouvir, prioridade, suspeitas, confiavel, resumoEstoque, horariosCalmos, FLUXO, fmtQ, fmtSis, prod, ehAdmin } from '../dados.js';
 
 export function render(el, params) {
   let aba = params[0] || 'prioridades';
+  if (aba === 'ajustes' && !ehAdmin()) aba = 'prioridades';
   let filtro = '';
   let limite = 20;
   const desenhar = () => {
@@ -10,7 +11,7 @@ export function render(el, params) {
     el.innerHTML = `
       <div class="fila" style="margin-bottom:4px"><span class="dica">Conte qualquer produto, em qualquer ordem. As sugestões abaixo são só ajuda.</span><span class="esp"></span><a class="btn pri" href="#/contar">${ic('scan')}Contar agora</a></div>
       <div class="abas">
-        ${[['prioridades', 'Sugestões'], ['corredores', 'Corredores'], ['ajustes', 'Ajustes feitos', D.ajustes.length], ['como', 'Como funciona']].map(([k, t, c]) =>
+        ${[['prioridades', 'Sugestões'], ['corredores', 'Corredores'], ...(ehAdmin() ? [['ajustes', 'Ajustes feitos', D.ajustes.length]] : []), ['como', 'Como funciona']].map(([k, t, c]) =>
           `<a href="#/estoque/${k}" class="${aba === k ? 'ativo' : ''}">${t}${c ? `<span class="cont" style="background:#8A94A3">${c}</span>` : ''}</a>`).join('')}
       </div>
       <div id="corpoAba"></div>`;

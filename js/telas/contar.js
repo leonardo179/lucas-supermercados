@@ -1,8 +1,7 @@
 import { ic, esc, toast, modal, fecharModal, vazio, normal, hora, confirmar } from '../ui.js';
-import { D, CORREDORES, corredor, prod, ouvir, salvar, registrarContagem, iniciarContagem, rascunhoContagem, descartarContagem, totalPartes, contagensHoje, vendasDaContagem, marcarLocal, horariosCalmos, FLUXO, suspeitas, prioridade, fmtQ, fmtSis, fmtCx } from '../dados.js';
+import { D, CORREDORES, corredor, prod, ouvir, salvar, registrarContagem, iniciarContagem, rascunhoContagem, descartarContagem, totalPartes, contagensHoje, vendasDaContagem, marcarLocal, horariosCalmos, FLUXO, suspeitas, prioridade, fmtQ, fmtSis, fmtCx, usuario } from '../dados.js';
 
 // Contagem livre: qualquer produto, em qualquer ordem, dividida por local, com relógio.
-const QUEM = 'lucas_quem_conta';
 const LOCAIS_EXTRA = [['Ponta de gôndola', 'venda'], ['Ilha / promoção', 'venda'], ['Câmara fria', 'deposito'], ['Outro local', 'deposito']];
 const comCaixa = (p) => p.cx > 1 && p.un === 'UN';
 /** Escreve como a pessoa digitou: "20 cx + 50 un" (sem reagrupar as soltas em caixas). */
@@ -14,7 +13,7 @@ const comoDigitou = (p, partes) => {
 const relogio = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), ss = s % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(ss).padStart(2, '0'); };
 
 export function render(el, params, ctx) {
-  let quem = localStorage.getItem(QUEM) || '';
+  const quem = usuario()?.nome || 'Equipe';
   let busca = '';
   let cor = params[0] && params[0] !== 'item' && params[0] !== 'recontar' ? +params[0] || 0 : 0;
   let aberto = params[0] === 'item' ? params[1] : null;
@@ -67,7 +66,7 @@ export function render(el, params, ctx) {
             <div style="text-align:right;flex:none"><b class="num">${fmtSis(p, c.final)}</b><br>
               <span class="tag ${Math.abs(c.diff) < .001 ? 'v' : c.grande ? 'a' : 'z'}" style="margin-top:4px">${Math.abs(c.diff) < .001 ? 'bateu' : c.grande ? 'conferir' : 'ajustado'}</span></div></button>`; }).join('')}</div>`
           : vazio('scan', 'Nada contado hoje', 'Busque ou leia o código de qualquer produto. Não tem ordem.')}</div>
-        <p class="dica" style="text-align:center;margin-top:14px">Contando como <b>${esc(quem || '—')}</b> · <a href="#" id="trocar">trocar</a></p>
+        <p class="dica" style="text-align:center;margin-top:14px">Contando como <b>${esc(quem)}</b></p>
       </div>`;
 
     const b = el.querySelector('#b');
@@ -77,11 +76,9 @@ export function render(el, params, ctx) {
     el.querySelector('[data-s]').onclick = () => { suspeitos = !suspeitos; cor = 0; lista(); };
     el.querySelectorAll('[data-abrir]').forEach(x => x.onclick = () => abrir(x.dataset.abrir));
     el.querySelector('#ler').onclick = () => lerCodigo(cod => { const p = D.produtos.find(x => x.ean === cod); p ? abrir(p.id) : toast('Código não cadastrado', 'alerta'); });
-    el.querySelector('#trocar').onclick = (e) => { e.preventDefault(); pedirNome(lista); };
   }
 
   function abrir(pid) {
-    if (!quem) return pedirNome(() => abrir(pid));
     aberto = pid; window.scrollTo(0, 0); painel();
   }
 
@@ -173,19 +170,6 @@ export function render(el, params, ctx) {
       const rm = pt.querySelector('[data-rm]'); rm && (rm.onclick = () => { c.partes.splice(k, 1); salvar(); painel(); });
     });
     tique = setInterval(() => { const t = el.querySelector('#tempo'); if (t && c.inicio) t.textContent = relogio(Date.now() - c.inicio); }, 1000);
-  }
-
-  function pedirNome(depois) {
-    modal({ titulo: 'Quem está contando?', corpo: `<p class="dica">O nome fica no histórico de cada contagem.</p>
-      <input type="text" id="nome" placeholder="Seu nome" value="${esc(quem)}" autofocus>
-      <div class="chips">${['Lucas', 'Juliana', 'Fernanda', 'Rodrigo'].map(x => `<button class="chip" data-n="${x}">${x}</button>`).join('')}</div>`,
-      pe: `<button class="btn pri" id="okN">Continuar</button>`,
-      montar: j => {
-        const inp = j.querySelector('#nome');
-        const ir = () => { if (!inp.value.trim()) { inp.focus(); return; } quem = inp.value.trim(); localStorage.setItem(QUEM, quem); fecharModal(); depois && depois(); };
-        j.querySelectorAll('[data-n]').forEach(b => b.onclick = () => { inp.value = b.dataset.n; ir(); });
-        j.querySelector('#okN').onclick = ir; inp.onkeydown = e => { if (e.key === 'Enter') ir(); };
-      } });
   }
 
   aberto ? abrir(aberto) : lista();

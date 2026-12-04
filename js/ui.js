@@ -46,8 +46,12 @@ export const ic = (n, cls = '') => `<svg class="ic ${cls}" viewBox="0 0 24 24" a
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 const fmtR = new Intl.NumberFormat('pt-BR', { style:'currency', currency:'BRL' });
 const fmtN = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1 });
-export const rs = (v) => fmtR.format(v || 0);
-export const rsK = (v) => v >= 10000 ? 'R$ ' + fmtN.format(v / 1000) + ' mil' : rs(v);
+// Funcionário não vê valores: qualquer R$ que escape das telas vira "•••" (rede de segurança).
+const semValores = () => document.body.dataset.papel === 'func';
+export const rs = (v) => semValores() ? '•••' : fmtR.format(v || 0);
+export const rsK = (v) => semValores() ? '•••' : v >= 10000 ? 'R$ ' + fmtN.format(v / 1000) + ' mil' : rs(v);
+/** Preço de prateleira, o mesmo que o cliente vê (WhatsApp, etiqueta): não é segredo. */
+export const rsP = (v) => fmtR.format(v || 0);
 export const n = (v) => fmtN.format(v || 0);
 export const pct = (v) => fmtN.format(v || 0) + '%';
 export const hora = (t) => new Date(t).toLocaleTimeString('pt-BR', { hour:'2-digit', minute:'2-digit' });

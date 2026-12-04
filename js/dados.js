@@ -115,6 +115,7 @@ function criar() {
     v: 2, criadoEm: agora,
     loja: { nome: 'Lucas Supermercados', cidade: 'Presidente Prudente', fone: '5518999990000', endereco: 'Av. Brasil, 1500 · Centro', horario: 'Seg a sáb 7h às 21h · Dom 7h às 13h', entrega: 6.9, entregaMin: 60, compraMin: 10 },
     produtos, fornecedores: FORNECEDORES_BASE.map(f => ({ ...f })),
+    contas: contasPadrao(),
     contagens: [], ajustes: [], cotacoes: [], pedidos: [],
     precos: { margens: { ...MARGEM }, regra: '90', limite: 12, historico: [] },
     zap: { ligado: true, boasVindas: 'Olá! 👋 Aqui é o atendimento do *Lucas Supermercados*. Como posso ajudar?', pedidos: seedPedidosZap(produtos, agora), conversasHoje: 37 },
@@ -127,6 +128,14 @@ function criar() {
   };
 }
 
+function contasPadrao() {
+  return [
+    { id: 'u1', nome: 'Lucas', papel: 'admin', pin: '1234' },
+    { id: 'u2', nome: 'Juliana', papel: 'func', pin: '0000' },
+    { id: 'u3', nome: 'Rodrigo', papel: 'func', pin: '0000' },
+    { id: 'u4', nome: 'Fernanda', papel: 'func', pin: '0000' },
+  ];
+}
 /** Peso de cada produto no caixa: oferta vende muito mais. */
 const pesoVenda = (p, tot) => p.oferta ? tot * .07 : p.vd;
 /** Últimas 2h30 de vendas da loja (uma batida por item que passou no caixa). */
@@ -180,12 +189,22 @@ function unidadeSistema(nome, cor, un, cx) {
   return cor === 2 && /lata|água mineral|refrigerante/i.test(nome) ? 'CX' : 'UN';
 }
 function carregar() {
-  try { const s = JSON.parse(localStorage.getItem(CHAVE)); if (s && s.v === 2) { s.produtos.forEach(p => { if (!p.unSis) p.unSis = unidadeSistema(p.nome, p.cor, p.un, p.cx); }); return s; } } catch {}
+  try { const s = JSON.parse(localStorage.getItem(CHAVE)); if (s && s.v === 2) { s.produtos.forEach(p => { if (!p.unSis) p.unSis = unidadeSistema(p.nome, p.cor, p.un, p.cx); }); if (!s.contas) s.contas = contasPadrao(); return s; } } catch {}
   const s = criar(); localStorage.setItem(CHAVE, JSON.stringify(s)); return s;
 }
 let pendente = null;
 export function salvar() { clearTimeout(pendente); pendente = setTimeout(() => localStorage.setItem(CHAVE, JSON.stringify(D)), 150); }
 export function restaurar() { localStorage.removeItem(CHAVE); D = criar(); localStorage.setItem(CHAVE, JSON.stringify(D)); }
+// ── contas: administrador vê tudo; funcionário não vê valores em R$ nem compras/preços ──
+const SESSAO = 'lucas_sessao';
+export const usuario = () => D.contas.find(c => c.id === localStorage.getItem(SESSAO)) || null;
+export const ehAdmin = () => usuario()?.papel === 'admin';
+export function entrar(id, pin) {
+  const c = D.contas.find(x => x.id === id);
+  if (!c || String(c.pin) !== String(pin).trim()) return false;
+  localStorage.setItem(SESSAO, id); return true;
+}
+export const sairConta = () => localStorage.removeItem(SESSAO);
 export const prod = (id) => D.produtos.find(p => p.id === id);
 export const forn = (id) => D.fornecedores.find(f => f.id === id);
 export const corredor = (id) => CORREDORES.find(c => c.id === id);

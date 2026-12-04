@@ -1,5 +1,6 @@
-import { ic, esc, rs, quando, hora, toast, zap, normal, vazio } from '../ui.js';
+import { ic, esc, rs, rsP, quando, hora, toast, zap, normal, vazio } from '../ui.js';
 import { D, ouvir, salvar, avisar, prod } from '../dados.js';
+import { ehAdmin } from '../dados.js';
 
 const SIN = { refri: 'refrigerante', coca: 'cola', breja: 'cerveja', cerva: 'cerveja', 'papel higienico': 'papel higienico', sabao: 'sabao', detergente: 'detergente', ovo: 'ovos', pao: 'pao', leite: 'leite', fralda: 'fralda', racao: 'racao' };
 const PARADA = new Set(['de', 'da', 'do', 'com', 'um', 'uma', 'e', 'o', 'a', 'kg', 'un', 'tem', 'quanto', 'ta', 'esta', 'preco', 'custa', 'qual', 'o', 'pra', 'para', 'me', 'manda', 'quero']);
@@ -31,7 +32,7 @@ export function render(el) {
         const taxa = modo === 'entrega' && sub < D.loja.entregaMin ? D.loja.entrega : 0;
         const ped = { id: 'w' + Date.now(), cliente: 'Cliente da demonstração', fone: '5518900000000', t: Date.now(), status: 'novo', modo, itens: est.carrinho.map(i => ({ ...i })) };
         D.zap.pedidos.unshift(ped); D.zap.conversasHoje++; salvar(); avisar('zap');
-        bot(`✅ *Pedido recebido!*\n\n${ped.itens.map(i => `${i.qtd}x ${i.nome} — ${rs(i.qtd * i.preco)}`).join('\n')}\n\nSubtotal: ${rs(sub)}${modo === 'entrega' ? `\nEntrega: ${taxa ? rs(taxa) : 'grátis 🎉'}` : ''}\n*Total: ${rs(sub + taxa)}*\n\n${modo === 'entrega' ? '🛵 Entregamos em até 1h30. Pagamento na entrega (Pix, cartão ou dinheiro).' : '🛒 Fica pronto em 30 min no balcão de retirada.'}\nObrigado por comprar no Lucas! 🧡`);
+        bot(`✅ *Pedido recebido!*\n\n${ped.itens.map(i => `${i.qtd}x ${i.nome} — ${rsP(i.qtd * i.preco)}`).join('\n')}\n\nSubtotal: ${rsP(sub)}${modo === 'entrega' ? `\nEntrega: ${taxa ? rsP(taxa) : 'grátis 🎉'}` : ''}\n*Total: ${rsP(sub + taxa)}*\n\n${modo === 'entrega' ? '🛵 Entregamos em até 1h30. Pagamento na entrega (Pix, cartão ou dinheiro).' : '🛒 Fica pronto em 30 min no balcão de retirada.'}\nObrigado por comprar no Lucas! 🧡`);
         est.modo = 'menu'; est.carrinho = [];
       } else bot('É para *1) entrega* ou *2) retirada* na loja?');
       return;
@@ -39,7 +40,7 @@ export function render(el) {
     if (est.modo === 'pedido') {
       if (/^(finalizar|fechar|so isso|pronto|acabou)/.test(t)) {
         if (!est.carrinho.length) { bot('Seu carrinho está vazio. Mande os itens, ex.: *2 arroz, 1 café*'); return; }
-        est.modo = 'tipo'; bot(`Fechado! É para:\n\n1️⃣ Entrega (grátis acima de ${rs(D.loja.entregaMin)}, senão ${rs(D.loja.entrega)})\n2️⃣ Retirada na loja`); return;
+        est.modo = 'tipo'; bot(`Fechado! É para:\n\n1️⃣ Entrega (grátis acima de ${rsP(D.loja.entregaMin)}, senão ${rsP(D.loja.entrega)})\n2️⃣ Retirada na loja`); return;
       }
       const partes = txt.split(/,|\n|;| e (?=\d)/).map(s => s.trim()).filter(Boolean);
       const add = [], nao = [];
@@ -54,17 +55,17 @@ export function render(el) {
         add.push(`${q}x ${p.nome}`);
       });
       const sub = est.carrinho.reduce((a, i) => a + i.qtd * i.preco, 0);
-      bot(`${add.length ? '🛒 Adicionei:\n' + add.map(a => '• ' + a).join('\n') : ''}${nao.length ? `\n\n🤔 Não encontrei: ${nao.join(', ')}. Pode escrever de outro jeito?` : ''}\n\nCarrinho: ${est.carrinho.length} itens · *${rs(sub)}*\nMande mais itens ou digite *finalizar*.`);
+      bot(`${add.length ? '🛒 Adicionei:\n' + add.map(a => '• ' + a).join('\n') : ''}${nao.length ? `\n\n🤔 Não encontrei: ${nao.join(', ')}. Pode escrever de outro jeito?` : ''}\n\nCarrinho: ${est.carrinho.length} itens · *${rsP(sub)}*\nMande mais itens ou digite *finalizar*.`);
       return;
     }
-    if (t === '1' || /oferta|promo/.test(t)) { bot('🔥 *Ofertas da semana*\n\n' + OFERTAS().map(o => `• ${o.p.nome}\n   de ~${rs(o.de)}~ por *${rs(o.por)}*`).join('\n') + '\n\nQuer pedir? Mande *3*.'); return; }
+    if (t === '1' || /oferta|promo/.test(t)) { bot('🔥 *Ofertas da semana*\n\n' + OFERTAS().map(o => `• ${o.p.nome}\n   de ~${rsP(o.de)}~ por *${rsP(o.por)}*`).join('\n') + '\n\nQuer pedir? Mande *3*.'); return; }
     if (t === '2' || /^(preco|consultar)/.test(t)) { est.modo = 'preco'; bot('Me diga o nome do produto. Ex.: *café 500 g* ou *refrigerante 2 litros*'); return; }
     if (t === '3' || /pedido|encomenda|quero comprar|entrega em casa/.test(t)) { est.modo = 'pedido'; bot('Ótimo! Mande sua lista numa mensagem só, assim:\n\n*2 arroz, 1 café, 12 cerveja, 1 kg tomate*\n\nEu monto o carrinho e confirmo o valor. 🛒'); return; }
-    if (t === '4' || /horario|endereco|onde fica|abre|fecha|funciona/.test(t)) { bot(`📍 *${D.loja.nome}*\n${D.loja.endereco} · ${D.loja.cidade}\n\n🕗 ${D.loja.horario}\n🛵 Entrega: ${rs(D.loja.entrega)} (grátis acima de ${rs(D.loja.entregaMin)})`); return; }
+    if (t === '4' || /horario|endereco|onde fica|abre|fecha|funciona/.test(t)) { bot(`📍 *${D.loja.nome}*\n${D.loja.endereco} · ${D.loja.cidade}\n\n🕗 ${D.loja.horario}\n🛵 Entrega: ${rsP(D.loja.entrega)} (grátis acima de ${rsP(D.loja.entregaMin)})`); return; }
     if (t === '5' || /atendente|pessoa|humano|gerente|reclama/.test(t)) { bot('Certo! Já chamei alguém da equipe. 🙋 Em instantes uma pessoa responde por aqui.\n\n_(Na Central, a conversa aparece como "aguardando atendente".)_'); return; }
     const ps = buscar(txt);
     if (ps.length) {
-      bot(ps.slice(0, 3).map(p => `• *${p.nome}*\n   ${rs(p.preco)} · ${p.estSis > 0 ? '✅ temos na loja' : '❌ em falta no momento'}`).join('\n') + '\n\nQuer pedir? Mande *3*.');
+      bot(ps.slice(0, 3).map(p => `• *${p.nome}*\n   ${rsP(p.preco)} · ${p.estSis > 0 ? '✅ temos na loja' : '❌ em falta no momento'}`).join('\n') + '\n\nQuer pedir? Mande *3*.');
       return;
     }
     bot('Desculpe, não entendi. 😅\n\n' + menu);
@@ -77,7 +78,8 @@ export function render(el) {
         <div class="card kpi"><span class="rot">${ic('zap')}Conversas hoje</span><span class="val num">${D.zap.conversasHoje}</span><span class="obs">tempo de resposta: 2 s</span></div>
         <div class="card kpi"><span class="rot">${ic('ia')}Resolvidas pelo robô</span><span class="val num">84%</span><span class="obs">o resto foi para a equipe</span></div>
         <div class="card kpi"><span class="rot">${ic('carrinho')}Pedidos</span><span class="val num">${D.zap.pedidos.length}</span><span class="obs">${novos} esperando separação</span></div>
-        <div class="card kpi"><span class="rot">${ic('sobe')}Vendido no WhatsApp</span><span class="val num">${rs(D.zap.pedidos.reduce((a, p) => a + p.itens.reduce((s, i) => s + i.qtd * i.preco, 0), 0))}</span><span class="obs">hoje</span></div>
+        ${ehAdmin() ? `<div class="card kpi"><span class="rot">${ic('sobe')}Vendido no WhatsApp</span><span class="val num">${rs(D.zap.pedidos.reduce((a, p) => a + p.itens.reduce((s, i) => s + i.qtd * i.preco, 0), 0))}</span><span class="obs">hoje</span></div>`
+          : `<div class="card kpi"><span class="rot">${ic('caixa')}Itens a separar</span><span class="val num">${D.zap.pedidos.filter(p => ['novo', 'separando'].includes(p.status)).reduce((a, p) => a + p.itens.length, 0)}</span><span class="obs">nos pedidos abertos</span></div>`}
       </div>
       <div class="grade g2 mt" style="align-items:start">
         <div class="col">
@@ -95,7 +97,7 @@ export function render(el) {
             <div class="lista">${D.zap.pedidos.length ? D.zap.pedidos.slice(0, 8).map(p => { const tot = p.itens.reduce((a, i) => a + i.qtd * i.preco, 0);
               const prox = { novo: ['separando', 'Separar'], separando: ['pronto', p.modo === 'entrega' ? 'Saiu p/ entrega' : 'Pronto'], pronto: ['entregue', 'Concluir'] }[p.status];
               return `<div class="it"><span class="bola ${p.status === 'novo' ? 'l' : p.status === 'entregue' ? '' : 'z'}">${ic(p.modo === 'entrega' ? 'caminhao' : 'carrinho')}</span>
-                <div class="tx"><b>${esc(p.cliente)} · ${rs(tot)}</b><span>${p.itens.length} itens · ${p.modo} · ${quando(p.t)} · <b>${{ novo: 'novo', separando: 'separando', pronto: p.modo === 'entrega' ? 'a caminho' : 'pronto p/ retirar', entregue: 'concluído' }[p.status]}</b></span></div>
+                <div class="tx"><b>${esc(p.cliente)}${ehAdmin() ? ` · ${rs(tot)}` : ''}</b><span>${p.itens.length} itens · ${p.modo} · ${quando(p.t)} · <b>${{ novo: 'novo', separando: 'separando', pronto: p.modo === 'entrega' ? 'a caminho' : 'pronto p/ retirar', entregue: 'concluído' }[p.status]}</b></span></div>
                 <div class="fila" style="flex-wrap:nowrap;gap:6px"><a class="btn p zap" target="_blank" rel="noopener" href="${zap(p.fone, `Olá ${p.cliente.split(' ')[0]}! Aqui é do ${D.loja.nome}. `)}" aria-label="Responder">${ic('zap')}</a>${prox ? `<button class="btn p" data-st="${p.id}" data-prox="${prox[0]}">${prox[1]}</button>` : ''}</div></div>`; }).join('') : vazio('carrinho', 'Sem pedidos', 'Os pedidos feitos pelo WhatsApp aparecem aqui.')}</div>
           </div>
           <div class="card">

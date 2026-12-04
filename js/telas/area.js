@@ -1,5 +1,5 @@
 import { ic, esc, rs, toast, vazio } from '../ui.js';
-import { D, ouvir, salvar, prod, faltasGondola, ritmoLoja, ritmoProduto, resolverAlerta, fmtSis } from '../dados.js';
+import { D, ouvir, salvar, prod, faltasGondola, ritmoLoja, ritmoProduto, resolverAlerta, fmtSis, ehAdmin } from '../dados.js';
 
 // Área de venda: produto que vinha vendendo e parou = provável falta na gôndola.
 // A comparação é com o ritmo do caixa inteiro, para fila/caixa parado não virar alerta.
@@ -23,7 +23,8 @@ export function render(el, params, ctx) {
       <div class="grade g3 mt">
         <div class="card kpi"><span class="rot">${ic('alerta')}Prováveis faltas</span><span class="val num ${al.length ? 'l' : ''}">${al.length}</span><span class="obs">${al.filter(a => a.grav >= 3).length} com quase certeza</span></div>
         <div class="card kpi"><span class="rot">${ic('etiqueta')}Ofertas paradas</span><span class="val num">${al.filter(a => a.oferta).length}</span><span class="obs">de ${D.produtos.filter(p => p.oferta).length} em oferta</span></div>
-        <div class="card kpi"><span class="rot">${ic('desce')}Venda que deixou de entrar</span><span class="val num">${rs(perda)}</span><span class="obs">estimada desde que pararam</span></div>
+        ${ehAdmin() ? `<div class="card kpi"><span class="rot">${ic('desce')}Venda que deixou de entrar</span><span class="val num">${rs(perda)}</span><span class="obs">estimada desde que pararam</span></div>`
+          : `<div class="card kpi"><span class="rot">${ic('relogio')}Paradas há mais de 1 h</span><span class="val num">${al.filter(a => a.parado > 36e5).length}</span><span class="obs">conferir primeiro</span></div>`}
       </div>
 
       <div class="grade g21 mt" style="align-items:start">
