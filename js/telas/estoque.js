@@ -7,14 +7,12 @@ export function render(el, params) {
   let limite = 20;
   const desenhar = () => {
     const r = resumoEstoque();
-    const pend = D.produtos.filter(p => p.pend);
     el.innerHTML = `
       <div class="fila" style="margin-bottom:4px"><span class="dica">Conte qualquer produto, em qualquer ordem. As sugestões abaixo são só ajuda.</span><span class="esp"></span><a class="btn pri" href="#/contar">${ic('scan')}Contar agora</a></div>
       <div class="abas">
         ${[['prioridades', 'Sugestões'], ['corredores', 'Corredores'], ['ajustes', 'Ajustes feitos', D.ajustes.length], ['como', 'Como funciona']].map(([k, t, c]) =>
           `<a href="#/estoque/${k}" class="${aba === k ? 'ativo' : ''}">${t}${c ? `<span class="cont" style="background:#8A94A3">${c}</span>` : ''}</a>`).join('')}
       </div>
-      ${pend.length && aba !== 'como' ? `<div class="aviso a" style="margin-bottom:16px">${ic('girar')}<div style="flex:1"><b>${pend.length} ${pend.length > 1 ? 'itens precisam' : 'item precisa'} de 2ª contagem.</b> A diferença foi grande demais para ajustar de primeira. O ideal é outra pessoa contar, em outro momento.</div><a class="btn p" href="#/contar/recontar">Recontar agora</a></div>` : ''}
       <div id="corpoAba"></div>`;
     const c = el.querySelector('#corpoAba');
     if (aba === 'prioridades') prioridades(c, r);
@@ -91,7 +89,7 @@ export function render(el, params) {
         <span class="dica">${ult ? 'Última contagem ' + quando(ult) : 'Ainda não contado'}</span>
         <span class="btn ${pc >= 100 ? '' : 'pri'} p" style="align-self:flex-start">${ic('scan')}${pc >= 100 ? 'Contar de novo' : 'Contar corredor'}</span></a>`;
     }).join('')}</div>
-    <div class="aviso mt">${ic('ia')}<div>Dica: não precisa contar a loja inteira de uma vez. Contando <b>2 corredores por dia</b>, em 4 dias a loja toda fica confiável. Depois disso, o sistema manda recontar só o que der sinal de erro (contagem cíclica).</div></div>`;
+    <div class="aviso mt">${ic('ia')}<div>Dica: não precisa contar a loja inteira de uma vez nem seguir ordem. Conte o que der, quando der; a porcentagem de estoque confiável sobe a cada produto contado.</div></div>`;
   }
 
   function ajustes(c, r) {
